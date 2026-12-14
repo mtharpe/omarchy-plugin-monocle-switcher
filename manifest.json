@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.mtharpe.monocle-switcher",
+  "name": "Monocle switcher",
+  "version": "0.1.0",
+  "author": "Mike Tharpe",
+  "description": "GNOME-style Alt+Tab strip for monocle workspaces; stock Alt+Tab everywhere else",
+  "kinds": [
+    "panel"
+  ],
+  "entryPoints": {
+    "panel": "SwitcherPanel.qml"
+  },
+  "keepLoaded": true
+}

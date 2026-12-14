@@ -1,0 +1,658 @@
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Widgets
+import qs.Commons
+import qs.Commons as Commons
+import "Switcher.js" as Switcher
+
+// Monocle window switcher. Loaded in-process by omarchy-shell as a keepLoaded
+// panel. Nothing here opens on its own: the Hyprland bindings call step(),
+// commit() and cancel() through `omarchy-shell shell call <id> <method> <arg>`,
+// so every argument arrives as a string (or nothing). A Tab press sends step,
+// releasing Alt sends commit.
+Item {
+  id: root
+
+  property var shell: null
+  property var manifest: null
+
+  // Backing store for the readonly contract property: callers only read
+  // sessionOpen, this file writes activeSession.
+  property bool activeSession: false
+  readonly property bool sessionOpen: activeSession
+
+  // The workspace the open session is switching within, its entries in the
+  // order the strip shows, and the currently highlighted entry.
+  property int workspaceId: -1
+  property var entries: []
+  property int selectedIndex: 0
+  property string selectedAddress: ""
+
+  // Most-recently-focused addresses, newest first, grown on focus changes.
+  property var mru: []
+
+  // The screen the strip was opened on, frozen for the session so a later
+  // focus change on another monitor does not move it.
+  property var sessionScreen: null
+
+  // ---- host contract ------------------------------------------------------
+
+  function open(payloadJson) {
+    var dir = 1
+    if (payloadJson) {
+      try {
+        var parsed = JSON.parse(String(payloadJson))
+        if (parsed && typeof parsed.dir === "number") dir = parsed.dir
+      } catch (e) { /* keep the default direction */ }
+    }
+    root.step(dir)
+  }
+
+  // Host-initiated hide and the cancel path. No dispatch, and an in-flight
+  // gate read is forgotten rather than replayed.
+  function close() { root.endSession() }
+  function cancel() { root.endSession() }
+
+  // A Tab press. With no session open the gate decides whether the focused
+  // window's workspace gets the strip at all; with one open, it just advances.
+  function step(dir) {
+    var delta = Number(dir)
+    if (!isFinite(delta) || delta === 0) delta = 1
+    delta = delta < 0 ? -1 : 1
+
+    if (root.activeSession) {
+      // A session belongs to one workspace. If focus left it (another
+      // monitor, another workspace, a special on top), drop the stale
+      // session and gate fresh instead of advancing the old list.
+      var current = root.focusedGateWorkspace()
+      if (current.special || current.id !== root.workspaceId) root.endSession()
+      else {
+        root.advance(delta)
+        return
+      }
+    }
+
+    // A release whose own `commit` process beat this press's `step` process
+    // belongs to this press: commit as soon as the session opens.
+    if (root.orphanCommitAt > 0 && Date.now() - root.orphanCommitAt < 400)
+      root.commitPending = true
+    root.orphanCommitAt = 0
+    root.requestGate(delta)
+  }
+
+  // Focus and raise the highlighted window, then hide. A release with no
+  // session is a no-op, so a stray commit never moves focus — unless its own
+  // press is still being read, or has not arrived yet.
+  function commit() {
+    if (!root.activeSession) {
+      if (root.gateInFlight) root.commitPending = true
+      else root.orphanCommitAt = Date.now()
+      return
+    }
+    var address = root.selectedAddress
+    var wsId = root.workspaceId
+    root.endSession()
+    var target = root.normalizeAddress(address)
+    // The window may have closed or moved mid-session: only a live window
+    // still on the session's workspace is focused.
+    if (!target || !root.addressLive(target, wsId)) return
+    var windowArg = "window = \"address:" + target + "\""
+    Hyprland.dispatch("hl.dsp.focus({ " + windowArg + " })")
+    Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", " + windowArg + " })")
+  }
+
+  // ---- gate ---------------------------------------------------------------
+
+  property var pendingDirs: []
+  // A release that arrives while the gate read is in flight: the stepped
+  // selection is committed as soon as the read resolves, instead of the strip
+  // being left up for the safety timer.
+  property bool commitPending: false
+  // A release that arrives before its own press: remembered briefly so the
+  // step it belongs to can commit at once.
+  property double orphanCommitAt: 0
+  // The workspace the in-flight read is for, and whether a read is in flight.
+  property int gateWorkspaceId: -1
+  property bool gateInFlight: false
+
+  // The workspace the focused window lives on. `activeworkspace` is the
+  // monitor's normal workspace, which stays put under an open special
+  // workspace (the quake console); the focused window is what the user is
+  // actually switching. A special workspace is never monocle, so it goes stock.
+  function focusedGateWorkspace() {
+    var active = Hyprland.activeToplevel
+    var workspace = active ? active.workspace : null
+    if (!workspace) return { id: -1, special: false }
+    var name = String(workspace.name || "")
+    return { id: Number(workspace.id), special: name.indexOf("special:") === 0 }
+  }
+
+  // Queue a press and start a read unless one is already running. Presses made
+  // while a read is in flight replay against that read.
+  function requestGate(dir) {
+    root.pendingDirs = root.pendingDirs.concat([dir])
+    root.maybeStartGate()
+  }
+
+  function maybeStartGate() {
+    // gateInFlight, not Process.running: stdout can finish before the process
+    // reports done, and a press in that window must not be dropped.
+    if (root.gateInFlight || root.pendingDirs.length === 0 || workspaceProc.running) return
+    var workspace = root.focusedGateWorkspace()
+    if (!(workspace.id >= 1) || workspace.special) {
+      // No focused workspace, or a special on top of one: stock, untouched.
+      root.flushGate(-1, "")
+      return
+    }
+    root.gateWorkspaceId = workspace.id
+    root.gateInFlight = true
+    workspaceProc.running = true
+  }
+
+  Process {
+    id: workspaceProc
+    command: ["hyprctl", "-j", "workspaces"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.onWorkspaceRead(text)
+    }
+    onRunningChanged: if (!running) root.maybeStartGate()
+    // A read that exits without ending its stream must not wedge the queue.
+    onExited: function(exitCode) {
+      if (root.gateInFlight) {
+        root.gateInFlight = false
+        root.flushGate(root.gateWorkspaceId, "")
+      }
+      root.maybeStartGate()
+    }
+  }
+
+  // The gated workspace's layout, out of the array `hyprctl workspaces` prints.
+  function onWorkspaceRead(text) {
+    if (!root.gateInFlight) return          // cancelled while reading
+    root.gateInFlight = false
+
+    var id = root.gateWorkspaceId
+    var layout = ""
+    try {
+      var parsed = JSON.parse(String(text || ""))
+      if (Array.isArray(parsed)) {
+        for (var i = 0; i < parsed.length; i++) {
+          if (Number(parsed[i].id) === id) {
+            if (typeof parsed[i].tiledLayout === "string") layout = parsed[i].tiledLayout
+            break
+          }
+        }
+      }
+    } catch (e) { /* unreadable: layout stays "", which gates stock */ }
+
+    // Focus may have moved while the read was in flight: never open a session
+    // for a workspace the user has already left.
+    var current = root.focusedGateWorkspace()
+    if (current.special || !(current.id >= 1) || current.id !== id) {
+      root.flushGate(-1, "")
+      return
+    }
+    root.flushGate(id, layout)
+  }
+
+  function flushGate(id, layout) {
+    var dirs = root.pendingDirs
+    root.pendingDirs = []
+    if (dirs.length === 0) {
+      root.commitPending = false
+      return
+    }
+
+    var list = id >= 1 ? root.collectEntries(id) : []
+    var decision = Switcher.gate(layout, list.length)
+
+    if (decision === "stock") {
+      // Exactly the stock pair, once per queued press, and never a strip.
+      for (var i = 0; i < dirs.length; i++) root.dispatchStock(dirs[i])
+      root.commitPending = false
+      return
+    }
+    if (decision === "switcher") {
+      root.openSession(id, list, dirs[0])
+      for (var j = 1; j < dirs.length; j++) root.advance(dirs[j])
+      if (root.commitPending) {
+        root.commitPending = false
+        root.commit()
+      }
+      return
+    }
+    // "none" (monocle with fewer than two windows): do nothing at all.
+    root.commitPending = false
+  }
+
+  function dispatchStock(dir) {
+    if (dir < 0) {
+      // Stock registration order: lower the active window, then cycle back.
+      Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"bottom\" })")
+      Hyprland.dispatch("hl.dsp.window.cycle_next({ next = false })")
+    } else {
+      Hyprland.dispatch("hl.dsp.window.cycle_next()")
+      Hyprland.dispatch("hl.dsp.window.bring_to_top()")
+    }
+  }
+
+  // ---- session ------------------------------------------------------------
+
+  function openSession(id, list, dir) {
+    root.sessionScreen = root.sessionScreenFor(id)
+    root.workspaceId = id
+
+    // The focused window leads the MRU, then the strip is ordered by it, and
+    // the first Tab lands on the entry after the focused one (wrapping).
+    var focused = root.activeAddress()
+    root.mru = Switcher.remember(root.mru, focused)
+    var ordered = Switcher.order(list, root.mru)
+    var focusedIndex = root.indexOfAddress(ordered, focused)
+    var selected = Switcher.clamp(Switcher.step(focusedIndex, ordered.length, dir), ordered.length)
+
+    root.entries = ordered
+    root.selectedIndex = selected
+    root.selectedAddress = selected >= 0 ? String(ordered[selected].address || "") : ""
+    root.activeSession = true
+    safetyTimer.restart()
+  }
+
+  // Rebuild against the live toplevels, keep the selection on its address, and
+  // step from there. A vanished selection stays on its index instead of being
+  // stepped past, and a stack that shrank to one window ends the session.
+  function advance(dir) {
+    root.rebuildEntries()
+    var list = root.entries
+    if (list.length < 2) {
+      root.endSession()
+      return
+    }
+    var current = root.indexOfAddress(list, root.selectedAddress)
+    var selected
+    if (current < 0) selected = Switcher.clamp(root.selectedIndex, list.length)
+    else selected = Switcher.clamp(Switcher.step(current, list.length, dir), list.length)
+    root.selectedIndex = selected
+    root.selectedAddress = selected >= 0 ? String(list[selected].address || "") : ""
+    safetyTimer.restart()
+  }
+
+  function endSession() {
+    root.activeSession = false
+    safetyTimer.stop()
+    // A session screen only exists while the session does.
+    root.sessionScreen = null
+    // Forget any in-flight gate work: a queued press or pending commit must
+    // not replay after a close()/cancel() or after the session ended.
+    root.pendingDirs = []
+    root.commitPending = false
+    root.gateInFlight = false
+    root.gateWorkspaceId = -1
+    root.entries = []
+    root.selectedAddress = ""
+  }
+
+  function activateCard(address) {
+    var index = root.indexOfAddress(root.entries, address)
+    if (index >= 0) {
+      root.selectedIndex = index
+      root.selectedAddress = String(root.entries[index].address || "")
+    }
+    root.commit()
+  }
+
+  Timer {
+    id: safetyTimer
+    interval: 10000
+    repeat: false
+    onTriggered: {
+      // Never steal focus back to a workspace the user has left.
+      var current = root.focusedGateWorkspace()
+      if (current.special || current.id !== root.workspaceId) root.endSession()
+      else root.commit()
+    }
+  }
+
+  // ---- toplevels and MRU --------------------------------------------------
+
+  function collectEntries(id) {
+    var out = []
+    var toplevels = Hyprland.toplevels.values
+    for (var i = 0; i < toplevels.length; i++) {
+      var toplevel = toplevels[i]
+      var wayland = toplevel.wayland
+      // Dialogs (a parent) are not switchable windows.
+      if (wayland && wayland.parent) continue
+      var workspace = toplevel.workspace
+      if (!workspace || Number(workspace.id) !== Number(id)) continue
+      // XWayland toplevels have no wayland handle: no app id, no dialog
+      // detection, so they are included with their title and a letter glyph.
+      out.push({
+        address: String(toplevel.address || ""),
+        appId: wayland ? String(wayland.appId || "") : "",
+        title: String((wayland && wayland.title) || toplevel.title || "")
+      })
+    }
+    return out
+  }
+
+  // Re-read the session's workspace but hold the strip's established order:
+  // kept windows update in place, vanished ones drop out, new ones append.
+  function rebuildEntries() {
+    var live = root.collectEntries(root.workspaceId)
+    var byAddress = {}
+    for (var i = 0; i < live.length; i++) byAddress[live[i].address] = live[i]
+
+    var out = []
+    var seen = {}
+    for (var j = 0; j < root.entries.length; j++) {
+      var address = root.entries[j].address
+      if (byAddress[address] && !seen[address]) {
+        out.push(byAddress[address])
+        seen[address] = true
+      }
+    }
+    for (var k = 0; k < live.length; k++) {
+      if (!seen[live[k].address]) {
+        out.push(live[k])
+        seen[live[k].address] = true
+      }
+    }
+    root.entries = out
+  }
+
+  function indexOfAddress(list, address) {
+    var wanted = String(address || "")
+    if (!wanted) return -1
+    for (var i = 0; i < list.length; i++)
+      if (String(list[i].address || "") === wanted) return i
+    return -1
+  }
+
+  function normalizeAddress(address) {
+    var value = String(address || "").trim()
+    if (!value) return ""
+    if (value.indexOf("0x") !== 0) value = "0x" + value
+    return /^0x[0-9a-f]+$/i.test(value) ? value : ""
+  }
+
+  // Live AND still on the session's workspace: a window dragged elsewhere
+  // mid-session must not yank the user along with it.
+  function addressLive(address, wsId) {
+    var toplevels = Hyprland.toplevels.values
+    for (var i = 0; i < toplevels.length; i++) {
+      if (root.normalizeAddress(toplevels[i].address) !== address) continue
+      var workspace = toplevels[i].workspace
+      return !!workspace && Number(workspace.id) === Number(wsId)
+    }
+    return false
+  }
+
+  // The focused window's Hyprland address, resolved to its outermost
+  // non-dialog parent: a focused modal dialog belongs to the window that owns
+  // the slot in the list. ToplevelManager owns the focus signal; Hyprland owns
+  // the address the entries carry, so match the two by identity.
+  function activeAddress() {
+    var active = ToplevelManager.activeToplevel
+    if (active) {
+      var hops = 0
+      while (active.parent && hops < 16) {
+        active = active.parent
+        hops += 1
+      }
+      var toplevels = Hyprland.toplevels.values
+      for (var i = 0; i < toplevels.length; i++)
+        if (toplevels[i].wayland === active) return String(toplevels[i].address || "")
+    }
+    var ipc = Hyprland.activeToplevel
+    return ipc ? String(ipc.address || "") : ""
+  }
+
+  // Focus changes feed the MRU; while a session is open they also end it if
+  // the user left the session's workspace. Hyprland's own signal covers
+  // XWayland-to-XWayland switches, where ToplevelManager reports no change.
+  Connections {
+    target: Hyprland
+    function onActiveToplevelChanged() {
+      root.mru = Switcher.remember(root.mru, root.activeAddress())
+      if (!root.activeSession) return
+      var current = root.focusedGateWorkspace()
+      if (current.special || current.id !== root.workspaceId) root.endSession()
+    }
+  }
+
+  // Windows opening or closing keep the strip honest without waiting for the
+  // next Tab press; a stack that shrinks below two ends the session.
+  Connections {
+    target: Hyprland.toplevels
+    function onValuesChanged() {
+      if (!root.activeSession) return
+      root.rebuildEntries()
+      if (root.entries.length < 2) {
+        root.endSession()
+        return
+      }
+      var at = root.indexOfAddress(root.entries, root.selectedAddress)
+      if (at < 0) at = Switcher.clamp(root.selectedIndex, root.entries.length)
+      root.selectedIndex = at
+      root.selectedAddress = at >= 0 ? String(root.entries[at].address || "") : ""
+    }
+  }
+
+  // ---- icons --------------------------------------------------------------
+
+  function sanitizeIconName(name) {
+    var value = String(name || "")
+    return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) ? value : ""
+  }
+
+  // A Chrome web app's window is named after the address it opened at
+  // (`chrome-messages.google.com__web_conversations-Profile_1`) while its
+  // launcher names only the entry point, so match on the StartupWMClass
+  // prefix (up to and including "__"), the way the dock does.
+  function webAppEntryId(appId) {
+    var id = String(appId || "")
+    var end = id.indexOf("__")
+    if (id.indexOf("chrome-") !== 0 || end <= "chrome-".length) return ""
+    var host = id.slice(0, end + 2)
+    var list = DesktopEntries.applications.values || []
+    for (var i = 0; i < list.length; i++)
+      if (String(list[i].startupClass || "").indexOf(host) === 0) return String(list[i].id || "")
+    return ""
+  }
+
+  // A loadable icon URL for the window's app, or "" for the letter fallback.
+  // Quickshell.iconPath returns "" for a name missing from the theme (a bare
+  // image://icon/ URL would draw a checkerboard); the app id itself is tried
+  // when no desktop entry claims the window.
+  function iconUrlFor(appId) {
+    var id = String(appId || "")
+    var names = []
+    if (id) {
+      var entry = DesktopEntries.heuristicLookup(id)
+      if (!entry) {
+        var webId = root.webAppEntryId(id)
+        entry = webId ? DesktopEntries.byId(webId) : null
+      }
+      if (entry) names.push(String(entry.icon || ""))
+      names.push(id)
+    }
+    for (var i = 0; i < names.length; i++) {
+      var name = root.sanitizeIconName(names[i])
+      if (!name) continue
+      var url = Quickshell.iconPath(name, true)
+      if (url) return String(url)
+    }
+    return ""
+  }
+
+  // ---- surface ------------------------------------------------------------
+
+  function screenNamed(name) {
+    var wanted = String(name || "")
+    if (!wanted) return null
+    var screens = Quickshell.screens
+    for (var i = 0; i < screens.length; i++)
+      if (screens[i].name === wanted) return screens[i]
+    return null
+  }
+
+  readonly property var focusedScreen: {
+    var monitor = Hyprland.focusedMonitor
+    var screen = monitor ? root.screenNamed(monitor.name) : null
+    if (screen) return screen
+    return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+  }
+
+  // The gated workspace's monitor is the focused window's monitor; the strip
+  // belongs there, not wherever the pointer is.
+  function sessionScreenFor(id) {
+    var active = Hyprland.activeToplevel
+    var monitor = active ? active.monitor : null
+    var screen = monitor ? root.screenNamed(monitor.name) : null
+    if (screen) return screen
+    return root.focusedScreen
+  }
+
+  readonly property var panelScreen: {
+    var frozen = root.sessionScreen
+    if (frozen && Quickshell.screens.indexOf(frozen) >= 0) return frozen
+    return root.focusedScreen
+  }
+
+  onSelectedIndexChanged: Qt.callLater(function() { scroller.centerOn(root.selectedIndex) })
+
+  PanelWindow {
+    id: surface
+    screen: root.panelScreen
+    visible: root.sessionOpen
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.namespace: "omarchy-monocle-switcher"
+    WlrLayershell.layer: WlrLayer.Overlay
+    // Never take keys: the bindings drive everything, the strip takes no focus.
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    anchors { top: true; bottom: true; left: true; right: true }
+
+    // Input is limited to the strip; a click anywhere else passes through to
+    // the windows below.
+    mask: Region { item: scroller }
+
+    Flickable {
+      id: scroller
+      anchors.centerIn: parent
+      width: Math.min(strip.width, surface.width - Style.space(48))
+      height: strip.height
+      contentWidth: strip.width
+      contentHeight: strip.height
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      visible: strip.width > 0
+
+      // Keep the selected card on screen when the strip is wider than the
+      // monitor (many windows).
+      function centerOn(index) {
+        var item = strip.children[index]
+        if (!item) return
+        var wanted = item.x + item.width / 2 - width / 2
+        contentX = Math.max(0, Math.min(contentWidth - width, wanted))
+      }
+
+      Row {
+        id: strip
+        width: implicitWidth
+        spacing: Style.space(12)
+
+        Repeater {
+          model: root.entries
+
+          delegate: Rectangle {
+            id: card
+            required property var modelData
+            required property int index
+
+            readonly property bool selected: root.selectedIndex === index
+            readonly property string iconUrl: root.iconUrlFor(modelData.appId)
+            readonly property bool iconReady: iconUrl !== "" && icon.status === Image.Ready
+            readonly property string fallbackLetter: {
+              var title = String(modelData.title || "").trim()
+              if (!title) return "?"
+              var point = title.codePointAt(0)
+              return point === undefined ? "?" : String.fromCodePoint(point).toUpperCase()
+            }
+            readonly property color contentColor: selected ? Commons.Color.background : Commons.Color.foreground
+
+            width: cardRow.implicitWidth + Style.space(20)
+            height: cardRow.implicitHeight + Style.space(20)
+            radius: Style.cornerRadius
+            color: selected ? Commons.Color.accent : Commons.Color.background
+            border.width: Style.space(1)
+            border.color: selected ? Commons.Color.accent : Commons.Color.muted
+
+            Row {
+              id: cardRow
+              anchors.centerIn: parent
+              spacing: Style.space(10)
+
+              Item {
+                width: Style.space(48)
+                height: Style.space(48)
+
+                // The letter stands in until the icon has decoded, and stays
+                // when the app has no resolvable icon at all.
+                Rectangle {
+                  anchors.fill: parent
+                  visible: !card.iconReady
+                  radius: Style.cornerRadius
+                  color: card.selected
+                    ? Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 0.18)
+                    : Qt.rgba(Commons.Color.muted.r, Commons.Color.muted.g, Commons.Color.muted.b, 0.30)
+
+                  Text {
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: card.fallbackLetter
+                    color: card.contentColor
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.heading
+                    font.bold: true
+                  }
+                }
+
+                IconImage {
+                  id: icon
+                  anchors.fill: parent
+                  visible: card.iconUrl !== ""
+                  implicitSize: Style.space(48)
+                  asynchronous: true
+                  source: card.iconUrl
+                }
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                text: String(card.modelData.title || "")
+                color: card.contentColor
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                width: Math.min(implicitWidth, Style.space(180))
+              }
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.activateCard(card.modelData.address)
+            }
+          }
+        }
+      }
+    }
+  }
+}

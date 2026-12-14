@@ -1,0 +1,121 @@
+# Monocle switcher
+
+An [Omarchy](https://omarchy.org/) shell plugin. On workspaces whose layout is
+`monocle` (windows stacked full-screen on top of each other), `Alt+Tab` shows
+a small centered strip of app icons and window titles, like GNOME's window
+switcher: cycle with Tab, click a card to switch, release Alt to commit. On
+every other workspace the same keys dispatch Omarchy's stock
+next-and-raise behavior and no strip appears.
+
+The plugin is a single panel loaded in-process by the Omarchy shell. It does
+not start another process, does not use the network, and does not modify
+Omarchy's own files. The full design is in
+[docs/design.md](docs/design.md).
+
+## Install
+
+Either copy this folder into your plugins directory:
+
+```sh
+cp -r io.github.mtharpe.monocle-switcher ~/.config/omarchy/plugins/
+```
+
+or, once the repository is hosted, add it through Omarchy:
+
+```sh
+omarchy plugin add <git-url>
+```
+
+Then enable it and add the keybindings below:
+
+```sh
+omarchy plugin enable io.github.mtharpe.monocle-switcher
+```
+
+## Keybindings
+
+Add to `~/.config/hypr/bindings.lua`:
+
+```lua
+-- o.rebind removes Omarchy's two stock Alt+Tab binds; on non-monocle
+-- workspaces the plugin dispatches the stock pair itself.
+local switcher_held = false
+local function switcher_step(dir)
+  switcher_held = true
+  hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher step " .. dir)
+end
+local function switcher_commit()
+  if not switcher_held then return end
+  switcher_held = false
+  hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher commit 0")
+end
+
+o.rebind("ALT + TAB", "Window switcher", function() switcher_step(1) end)
+o.rebind("ALT + SHIFT + TAB", "Window switcher (reverse)", function() switcher_step(-1) end)
+
+-- A modifier's mask changes between press and release, so match the keysym
+-- with ignore_mods (the form Omarchy's dictation binds use), transparent and
+-- non-consuming so Alt still reaches apps; a plain Alt tap sends nothing.
+local alt_release = { release = true, transparent = true, ignore_mods = true, non_consuming = true }
+o.bind("ALT + Alt_L", "Window switcher commit", switcher_commit, alt_release)
+o.bind("ALT + Alt_R", "Window switcher commit", switcher_commit, alt_release)
+```
+
+`o.rebind` (not plain `o.bind`) matters: Omarchy's stock config binds two
+dispatchers to Alt+Tab, and leaving them in place would cycle twice per press.
+The release half is bound on the **Alt** keys, not Tab, so the strip survives
+between Tab taps and Alt release commits — `o.bind_hold` cannot express that
+(its release fires on Tab).
+
+Each tap advances one window — the same one-window-per-tap behavior as stock
+Alt+Tab. For hold-to-cycle, pass `{ repeating = true }` to the two `o.rebind`
+calls; note this also makes the stock fallback auto-cycle while held on
+non-monocle workspaces.
+
+## Usage
+
+- **Monocle only.** Every keypress checks the layout of the workspace holding
+  the focused window. With `tiledLayout == "monocle"` and at least two
+  windows, the strip opens on the focused monitor and Tab / Shift+Tab move the
+  selection forward and back with wrap-around. With a single window, nothing
+  happens. An open special workspace (e.g. the quake console) is evaluated as
+  itself and is never monocle, so that press stays stock.
+- **Elsewhere, stock behavior.** Any other layout dispatches Omarchy's plain
+  stock pair for that direction — `cycle_next` then `bring_to_top` for next;
+  `alter_zorder({ mode = "bottom" })` then `cycle_next({ next = false })` for
+  previous — and never shows the strip.
+- **Click.** Clicking a card commits that window. Clicks outside the strip
+  pass through to the application below; the strip takes no keyboard focus.
+- **Release commits.** Releasing Alt focuses the selected window, raises it,
+  and hides the strip. A release with no session open does nothing.
+- **Safety commit.** If a session is left open for 10 seconds without a step
+  or commit, the selection is committed and the strip hides, covering a lost
+  release event.
+
+## Dependencies
+
+- Omarchy 4.6.1 or newer, with its shell running (developed against 4.6.1).
+- Hyprland 0.57 or newer.
+- `node` only to run the unit tests in `tests/`; not needed at runtime.
+
+## Notes
+
+- Hyprland 0.57.2 quirk: plain `cycle_next` is a no-op on monocle workspaces
+  (focus never moves); with `{ tiled = true }` it cycles. This is why stock
+  Alt+Tab does nothing on monocle there, and why the plugin never relies on
+  `cycle_next` for monocle — commit dispatches focus by address and then
+  `alter_zorder({ mode = "top" })`, which works on monocle.
+- The non-monocle fallback uses the plain stock dispatchers, which are correct
+  on dwindle and leave stock behavior unchanged.
+- The switcher changes focus only. It does not arrange, move, resize or group
+  windows.
+
+## Removal
+
+Remove the binding block from `~/.config/hypr/bindings.lua` (the two
+`o.rebind` lines and the two `hl.bind` release lines; Omarchy's stock Alt+Tab
+returns on the next reload), then:
+
+```sh
+omarchy plugin remove io.github.mtharpe.monocle-switcher
+```
