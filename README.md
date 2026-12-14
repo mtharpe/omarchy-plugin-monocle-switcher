@@ -3,7 +3,8 @@
 An [Omarchy](https://omarchy.org/) shell plugin. On workspaces whose layout is
 `monocle` (windows stacked full-screen on top of each other), `Alt+Tab` shows
 a small centered strip of app icons and window titles, like GNOME's window
-switcher: cycle with Tab, click a card to switch, release Alt to commit. On
+switcher: cycle with Tab, click a card to switch, and stopping on a card
+selects it (about 600 ms after your last Tab, or when you release Alt). On
 every other workspace the same keys dispatch Omarchy's stock
 next-and-raise behavior and no strip appears.
 
@@ -75,22 +76,23 @@ non-monocle workspaces.
 ## Usage
 
 - **Monocle only.** Every keypress checks the layout of the workspace holding
-  the focused window. With `tiledLayout == "monocle"` and at least two
-  windows, the strip opens on the focused monitor and Tab / Shift+Tab move the
-  selection forward and back with wrap-around. With a single window, nothing
-  happens. An open special workspace (e.g. the quake console) is evaluated as
-  itself and is never monocle, so that press stays stock.
+  the focused window, read straight from `hyprctl` (so it works even on the
+  first Alt+Tab after a shell restart). With `tiledLayout == "monocle"` and at
+  least two windows, the strip opens on the focused monitor and Tab /
+  Shift+Tab move the selection forward and back with wrap-around. With a
+  single window, nothing happens. An open special workspace (e.g. the quake
+  console) is evaluated as itself and is never monocle, so that press stays
+  stock.
 - **Elsewhere, stock behavior.** Any other layout dispatches Omarchy's plain
   stock pair for that direction — `cycle_next` then `bring_to_top` for next;
   `alter_zorder({ mode = "bottom" })` then `cycle_next({ next = false })` for
   previous — and never shows the strip.
+- **Stopping commits.** Stop tabbing and the highlighted window gets focus and
+  is raised about 600 ms later — the same result as GNOME's Alt+Tab when you
+  let go. Releasing Alt commits at once instead when that release reaches the
+  plugin; either way a release with no session open does nothing.
 - **Click.** Clicking a card commits that window. Clicks outside the strip
   pass through to the application below; the strip takes no keyboard focus.
-- **Release commits.** Releasing Alt focuses the selected window, raises it,
-  and hides the strip. A release with no session open does nothing.
-- **Safety commit.** If a session is left open for 10 seconds without a step
-  or commit, the selection is committed and the strip hides, covering a lost
-  release event.
 
 ## Dependencies
 
@@ -122,6 +124,18 @@ omarchy plugin validate .
 qmllint -I "$OMARCHY_PATH/shell" SwitcherPanel.qml
 node tests/switcher-test.js
 ```
+
+`qmllint` needs the shell's import root on this machine, since the plugin
+imports `qs.*` from `$OMARCHY_PATH/shell`:
+
+```sh
+qmllint -I ~/.cache/qmllint-root SwitcherPanel.qml   # 0 errors; Style.font warnings are expected
+```
+
+When the folder is symlinked, saving a file does not reload the running
+shell (its file watcher does not see writes through the link) and
+`omarchy-shell shell reloadPlugins` can leave the old panel answering.
+`omarchy restart shell` loads the fresh code.
 
 ## Removal
 

@@ -34,6 +34,11 @@ Item {
   // Most-recently-focused addresses, newest first, grown on focus changes.
   property var mru: []
 
+  // When the last session ended, so a release that arrives after a session
+  // already committed (the idle commit below) is not mistaken for a release
+  // that beat its own press.
+  property double lastSessionEnd: 0
+
   // The screen the strip was opened on, frozen for the session so a later
   // focus change on another monitor does not move it.
   property var sessionScreen: null
@@ -88,6 +93,9 @@ Item {
   // press is still being read, or has not arrived yet.
   function commit() {
     if (!root.activeSession) {
+      // A release that lands right after its session already committed by
+      // idling is done: ignore it rather than arming the orphan window.
+      if (Date.now() - root.lastSessionEnd < 1500) return
       if (root.gateInFlight) root.commitPending = true
       else root.orphanCommitAt = Date.now()
       return
@@ -114,20 +122,27 @@ Item {
   // A release that arrives before its own press: remembered briefly so the
   // step it belongs to can commit at once.
   property double orphanCommitAt: 0
-  // The workspace the in-flight read is for, and whether a read is in flight.
+  // The workspace and focused window the in-flight read is for, and whether a
+  // read is in flight.
   property int gateWorkspaceId: -1
+  property string gateAddress: ""
   property bool gateInFlight: false
 
-  // The workspace the focused window lives on. `activeworkspace` is the
-  // monitor's normal workspace, which stays put under an open special
-  // workspace (the quake console); the focused window is what the user is
-  // actually switching. A special workspace is never monocle, so it goes stock.
+  // The workspace the focused window lives on, when Hyprland's focus tracking
+  // has heard of a focus change. It starts empty after a shell reload and stays
+  // empty while focus sits still, so fall back to the focused monitor's
+  // workspace. The gate itself asks `hyprctl` for the focused window instead of
+  // trusting this; it is only used to notice that a session outlived its focus.
   function focusedGateWorkspace() {
     var active = Hyprland.activeToplevel
     var workspace = active ? active.workspace : null
-    if (!workspace) return { id: -1, special: false }
-    var name = String(workspace.name || "")
-    return { id: Number(workspace.id), special: name.indexOf("special:") === 0 }
+    if (workspace) {
+      var name = String(workspace.name || "")
+      return { id: Number(workspace.id), special: name.indexOf("special:") === 0 }
+    }
+    var focused = Hyprland.focusedWorkspace
+    if (focused) return { id: Number(focused.id), special: false }
+    return { id: root.activeSession ? root.workspaceId : -1, special: false }
   }
 
   // Queue a press and start a read unless one is already running. Presses made
@@ -141,20 +156,19 @@ Item {
     // gateInFlight, not Process.running: stdout can finish before the process
     // reports done, and a press in that window must not be dropped.
     if (root.gateInFlight || root.pendingDirs.length === 0 || workspaceProc.running) return
-    var workspace = root.focusedGateWorkspace()
-    if (!(workspace.id >= 1) || workspace.special) {
-      // No focused workspace, or a special on top of one: stock, untouched.
-      root.flushGate(-1, "")
-      return
-    }
-    root.gateWorkspaceId = workspace.id
+    // The focused window decides the gate, including a window on a special
+    // workspace, which the monitor's normal workspace would hide.
+    root.gateWorkspaceId = -1
     root.gateInFlight = true
     workspaceProc.running = true
   }
 
   Process {
     id: workspaceProc
-    command: ["hyprctl", "-j", "workspaces"]
+    // One spawn: the focused window, a separator, then every workspace's
+    // layout. `hyprctl -j activewindow` is authoritative even when the shell's
+    // own Hyprland focus tracking has not seen a focus change yet.
+    command: ["bash", "-c", "hyprctl -j activewindow; echo @@SEP@@; hyprctl -j workspaces"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.onWorkspaceRead(text)
@@ -170,15 +184,34 @@ Item {
     }
   }
 
-  // The gated workspace's layout, out of the array `hyprctl workspaces` prints.
+  // The gated workspace and the focused window, out of what the read printed.
   function onWorkspaceRead(text) {
     if (!root.gateInFlight) return          // cancelled while reading
     root.gateInFlight = false
 
-    var id = root.gateWorkspaceId
+    var raw = String(text || "")
+    var sep = raw.indexOf("@@SEP@@")
+    var windowText = sep >= 0 ? raw.slice(0, sep) : ""
+    var listText = sep >= 0 ? raw.slice(sep + 7) : ""
+
+    var id = -1
+    try {
+      var win = JSON.parse(windowText)
+      var workspace = win ? win.workspace : null
+      if (workspace && Number(workspace.id) >= 1) {
+        var name = String(workspace.name || "")
+        // A special workspace is never monocle: stock, untouched.
+        if (name.indexOf("special:") !== 0) {
+          id = Number(workspace.id)
+          root.gateAddress = root.normalizeAddress(win.address)
+        }
+      }
+    } catch (e) { /* no focused window: stock */ }
+    root.gateWorkspaceId = id
+
     var layout = ""
     try {
-      var parsed = JSON.parse(String(text || ""))
+      var parsed = JSON.parse(listText)
       if (Array.isArray(parsed)) {
         for (var i = 0; i < parsed.length; i++) {
           if (Number(parsed[i].id) === id) {
@@ -189,13 +222,6 @@ Item {
       }
     } catch (e) { /* unreadable: layout stays "", which gates stock */ }
 
-    // Focus may have moved while the read was in flight: never open a session
-    // for a workspace the user has already left.
-    var current = root.focusedGateWorkspace()
-    if (current.special || !(current.id >= 1) || current.id !== id) {
-      root.flushGate(-1, "")
-      return
-    }
     root.flushGate(id, layout)
   }
 
@@ -248,7 +274,7 @@ Item {
 
     // The focused window leads the MRU, then the strip is ordered by it, and
     // the first Tab lands on the entry after the focused one (wrapping).
-    var focused = root.activeAddress()
+    var focused = root.gateAddress || root.activeAddress()
     root.mru = Switcher.remember(root.mru, focused)
     var ordered = Switcher.order(list, root.mru)
     var focusedIndex = root.indexOfAddress(ordered, focused)
@@ -258,7 +284,7 @@ Item {
     root.selectedIndex = selected
     root.selectedAddress = selected >= 0 ? String(ordered[selected].address || "") : ""
     root.activeSession = true
-    safetyTimer.restart()
+    commitTimer.restart()
   }
 
   // Rebuild against the live toplevels, keep the selection on its address, and
@@ -277,12 +303,13 @@ Item {
     else selected = Switcher.clamp(Switcher.step(current, list.length, dir), list.length)
     root.selectedIndex = selected
     root.selectedAddress = selected >= 0 ? String(list[selected].address || "") : ""
-    safetyTimer.restart()
+    commitTimer.restart()
   }
 
   function endSession() {
     root.activeSession = false
-    safetyTimer.stop()
+    commitTimer.stop()
+    root.lastSessionEnd = Date.now()
     // A session screen only exists while the session does.
     root.sessionScreen = null
     // Forget any in-flight gate work: a queued press or pending commit must
@@ -291,6 +318,7 @@ Item {
     root.commitPending = false
     root.gateInFlight = false
     root.gateWorkspaceId = -1
+    root.gateAddress = ""
     root.entries = []
     root.selectedAddress = ""
   }
@@ -304,11 +332,16 @@ Item {
     root.commit()
   }
 
+  // Commits what is selected once the user stops stepping: the same result
+  // as releasing Alt, for the case where the release reaches Hyprland but the
+  // plugin's open session never hears about it. Restarted on every step, so
+  // pausing on a card selects it the way GNOME's Alt+Tab does.
   Timer {
-    id: safetyTimer
-    interval: 10000
+    id: commitTimer
+    interval: 600
     repeat: false
     onTriggered: {
+      if (!root.activeSession) return
       // Never steal focus back to a workspace the user has left.
       var current = root.focusedGateWorkspace()
       if (current.special || current.id !== root.workspaceId) root.endSession()
@@ -331,7 +364,7 @@ Item {
       // XWayland toplevels have no wayland handle: no app id, no dialog
       // detection, so they are included with their title and a letter glyph.
       out.push({
-        address: String(toplevel.address || ""),
+        address: root.normalizeAddress(toplevel.address),
         appId: wayland ? String(wayland.appId || "") : "",
         title: String((wayland && wayland.title) || toplevel.title || "")
       })
@@ -405,10 +438,10 @@ Item {
       }
       var toplevels = Hyprland.toplevels.values
       for (var i = 0; i < toplevels.length; i++)
-        if (toplevels[i].wayland === active) return String(toplevels[i].address || "")
+        if (toplevels[i].wayland === active) return root.normalizeAddress(toplevels[i].address)
     }
     var ipc = Hyprland.activeToplevel
-    return ipc ? String(ipc.address || "") : ""
+    return ipc ? root.normalizeAddress(ipc.address) : ""
   }
 
   // Focus changes feed the MRU; while a session is open they also end it if

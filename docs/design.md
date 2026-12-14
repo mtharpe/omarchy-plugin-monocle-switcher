@@ -7,10 +7,10 @@
 Alt+Tab should behave like GNOME's app switcher — a small centered strip of
 app icons and window titles — but **only on workspaces whose layout is
 monocle** (windows stacked full-screen on top of each other). Everywhere else
-Alt+Tab must behave exactly like Omarchy's stock binding. Today no such
-switcher exists on this machine: stock `cycle_next` cycles without showing
-anything, and the interim hyprtab overlay (restored 2026-12-14) is a
-placeholder to be replaced by this plugin.
+Alt+Tab must behave exactly like Omarchy's stock binding. When this was
+designed no such switcher existed on this machine: stock `cycle_next` cycles
+without showing anything, and an interim hyprtab overlay was a placeholder
+this plugin replaces.
 
 ## Behavior
 
@@ -28,15 +28,21 @@ press and release, so the keysym is matched with `ignore_mods`, the same form
 Omarchy's dictation binds use — and they never take Alt from apps. (Bind them
 through `o.bind`, which is what carries a description; `hl.bind(keys,
 dispatcher, options)` takes no description argument.) If the config reloads
-mid-hold the flag is lost and the 10 s safety commit closes the session.
+mid-hold the flag is lost; the stop commit below closes the session.
 
 **Gate.** On every `step`, the **focused window's workspace** decides (not
 `activeworkspace`), so an open special workspace — the quake console over a
 monocle workspace — is evaluated as itself: a `special:` workspace is never
 monocle, so that press is pure stock onto the console. With two monitors only
 the focused monitor's workspace and windows are in play; the other monitor
-never shows a strip. Workspace layout comes from the `tiledLayout` of that
-workspace id in `hyprctl -j workspaces`:
+never shows a strip. One `Process` spawn answers both questions —
+`bash -c 'hyprctl -j activewindow; echo @@SEP@@; hyprctl -j workspaces'` — and
+the window's own `workspace.id`/`workspace.name` give the gated id and whether
+it is special, while that id's `tiledLayout` in the workspace array gives the
+layout. The read comes from `hyprctl`, not the shell's own
+`Quickshell.Hyprland.activeToplevel`: that object starts **null after a shell
+reload** and only fills in on the next focus change, which would silently send
+the first Alt+Tab to the stock path. Three outcomes:
 - effective `tiledLayout == "monocle"` and ≥ 2 switchable windows → switcher
   session (strip appears / advances).
 - anything else → dispatch the exact stock pair for that direction, in stock
@@ -68,16 +74,24 @@ in Quickshell 0.3.2). New session: selected = the focused window if it is in
 the list, else the first (or last, for a reverse step); `step` moves with
 wrap.
 
-**Commit.** On Alt release (or a click on a card): dispatch
+**Commit.** The selection commits when the user **stops stepping**: 600 ms
+after the last step (the timer restarts on every step and Tab press), or the
+moment Alt is released if that release reaches the plugin first. GNOME's
+Alt+Tab commits on release; the release bind is real but is not the only path,
+so stopping on a card always selects it. Either path then dispatches
 `hl.dsp.focus({ window = "address:0x…" })` then
-`hl.dsp.window.alter_zorder({ mode = "top", … })`, then hide. `commit()` is a
-no-op when no session is open, so a stray release can't move focus.
+`hl.dsp.window.alter_zorder({ mode = "top", … })`, and hides. `commit()` is a
+no-op when no session is open, so a stray release can't move focus; a release
+that arrives within 1.5 s of a session that already committed (the idle path
+won) is ignored rather than remembered as an orphan for the next press.
 
-**Nothing to cancel in v1.** Release always commits. An Escape-cancel binding
-is a documented optional extra, not shipped by default.
+**Nothing to cancel in v1.** Stopping commits. An Escape-cancel binding is a
+documented optional extra, not shipped by default.
 
-**Safety.** If a session is open and no step/commit arrives for 10 s, commit
-the selection and hide.
+**Safety.** The 600 ms stop commit is also the safety net: no session can be
+left on screen with no commit behind it. The timer fires only while a session
+is open, and checks that the focused workspace is still the session's before
+committing, so it never steals focus back to a workspace the user left.
 
 **What counts as a window.** Toplevels whose `workspace.id` equals the gated
 workspace id. Dialogs are excluded where detectable (`wayland.parent`);
@@ -103,10 +117,12 @@ included. Special/minimized workspaces are never gated in (see Gate).
 - **Window state / dispatch:** `Quickshell.Hyprland` (`toplevels`,
   `focusedMonitor`, `dispatch`) — the same in-process API `omarchy.dock`
   uses.
-- **Layout gate:** `Process` running `hyprctl -j activeworkspace`, parsed for
-  `tiledLayout`; cache refreshed on workspace/toplevel change and after each
-  action so the common keypress is warm. First cold press may hold the
-  direction until the read returns (builder detail).
+- **Layout gate:** one `Process` running
+  `bash -c 'hyprctl -j activewindow; echo @@SEP@@; hyprctl -j workspaces'`,
+  parsed for the focused window's workspace (id, `special:`) and that
+  workspace's `tiledLayout`; spawned on the first press of a session and
+  answered once per queued press. Presses made while the read is in flight
+  replay against it.
 - **Icons:** `Quickshell.Io.DesktopEntries.heuristicLookup(appId)` → entry
   `.icon`, then `Quickshell.iconPath(name, true)` to a loadable URL (a bare
   `image://icon/<name>` is not loadable here and draws nothing); a Chrome web
@@ -134,20 +150,33 @@ tests/switcher.test.js node --test unit tests for Switcher.js
 ### Keybindings (user-owned, documented in README)
 
 ```lua
--- in ~/.config/hypr/bindings.lua; o.bind_hold is Omarchy's press+release helper
-o.bind_hold("ALT + TAB", "Window switcher",
-  "omarchy-shell -q shell call io.github.mtharpe.monocle-switcher step 1",
-  "Window switcher commit",
-  "omarchy-shell -q shell call io.github.mtharpe.monocle-switcher commit")
-o.bind_hold("ALT + SHIFT + TAB", "Window switcher (reverse)",
-  "omarchy-shell -q shell call io.github.mtharpe.monocle-switcher step -1",
-  "Window switcher commit",
-  "omarchy-shell -q shell call io.github.mtharpe.monocle-switcher commit")
+-- in ~/.config/hypr/bindings.lua; o.rebind removes both stock Alt+Tab binds
+local switcher_held = false
+local function switcher_step(dir)
+  switcher_held = true
+  hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher step " .. dir)
+end
+local function switcher_commit()
+  if not switcher_held then return end
+  switcher_held = false
+  hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher commit 0")
+end
+
+o.rebind("ALT + TAB", "Window switcher", function() switcher_step(1) end)
+o.rebind("ALT + SHIFT + TAB", "Window switcher (reverse)", function() switcher_step(-1) end)
+
+local alt_release = { release = true, transparent = true, ignore_mods = true, non_consuming = true }
+o.bind("ALT + Alt_L", "Window switcher commit", switcher_commit, alt_release)
+o.bind("ALT + Alt_R", "Window switcher commit", switcher_commit, alt_release)
 ```
 
+`o.bind_hold` is not used: its release half fires on Tab, which would commit
+on every tap and make cycling impossible. The release binds above fire on Alt
+instead; the plugin's own 600 ms stop commit is what selects a paused
+selection when a release never arrives.
+
 No `repeating` by default → one window per tap, identical tap behavior to
-stock on non-monocle workspaces. README shows the `{ repeating = true }`
-variant for hold-to-cycle (accepting that it also changes non-monocle taps).
+stock on non-monocle workspaces.
 
 ## Decisions made (builder calls, stated for review)
 
@@ -156,7 +185,8 @@ variant for hold-to-cycle (accepting that it also changes non-monocle taps).
   another monitor mid-session, commit still targets the stored address.
 - Hover highlights a card for the pointer only; clicking commits that card.
   Keyboard selection is unchanged by hover.
-- 10 s safety commit; no Escape binding shipped (documented optional).
+- 600 ms stop commit (release also commits when delivered); no Escape binding
+  shipped (documented optional).
 - Dialogs excluded from the list; floating windows included; minimized
   special workspaces excluded.
 - Strip draws with `Surface`-style tokens from `Commons` (no direct host bar
@@ -178,8 +208,8 @@ variant for hold-to-cycle (accepting that it also changes non-monocle taps).
 
 - No network access, no curl/wget, no package installs from the plugin.
 - No sudo/polkit use; no NOPASSWD anything; no PID files anywhere.
-- Only process spawned: `hyprctl -j activeworkspace` (read-only) — plus the
-  user's keybinding calls `omarchy-shell`.
+- Only processes spawned: `hyprctl -j activewindow` / `hyprctl -j workspaces`
+  (read-only) — plus the user's keybinding calls `omarchy-shell`.
 - Manifest passes `omarchy plugin validate`; no symlinks in the folder.
 
 ## Validation and testing
@@ -192,21 +222,20 @@ Per the brief, before "done":
 
 Manual checklist:
 1. Monocle workspace, 3 windows: hold Alt, tap Tab → strip on focused
-   monitor, next card selected; release → that window focused and raised.
+   monitor, next card selected; stop on a card (or release) → that window
+   focused and raised.
 2. Shift+Tab cycles backward; selection wraps both ways.
 3. Click a card → that window focused, strip hides.
 4. Dwindle/dwindle-like workspace: Alt+Tab = stock next-and-raise; no strip.
 5. Monocle with one window: nothing happens.
-6. Release Alt before Tab → commit still happens (`bind_hold` release is
-   `ignore_mods`).
+6. Stop on a card without releasing Alt: after 600 ms that window is focused
+   and the strip hides, whether or not the release bind fired.
 7. Two monitors: strip appears on the focused one.
 8. Theme switch and transparent bar: strip remains legible.
 
 ## Open items left to the builder
 
 - Exact card size/padding and title elide width; icon fallback glyph.
-- Whether the safety timer should also cancel when the session's workspace
-  loses focus (e.g., another monitor takes focus).
 - Test harness details for `Switcher.js` (node import of a `.pragma library`
   file, mirroring `duration-test.js`).
 
@@ -222,6 +251,15 @@ Manual checklist:
   which was verified to work on monocle.
 - The non-monocle stock fallback in the gate keeps the plain dispatches; they
   are correct there.
-- An interim two-function override in `~/.config/hypr/bindings.lua` (passing
-  `tiled = true` only on monocle) bridges the gap and is removed when the
-  plugin's `o.bind_hold` bindings replace stock Alt+Tab.
+- `Quickshell.Hyprland.activeToplevel` is **null until the first focus change
+  after a shell reload** (measured: null on a fresh shell, set after the first
+  `hl.dsp.focus`). Anything that must work on the very first Alt+Tab reads
+  `hyprctl -j activewindow` instead.
+- Editing this checkout does not reach a shell that runs it through a
+  symlinked plugin folder: the shell's file watcher does not see writes
+  through the link, and `omarchy-shell shell reloadPlugins` was observed to
+  leave the old panel instance answering. `omarchy restart shell` loads the
+  fresh code reliably.
+- An interim override in `~/.config/hypr/bindings.lua` (passing `tiled = true`
+  only on monocle) bridged the gap until the plugin's bindings replaced stock
+  Alt+Tab.
