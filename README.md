@@ -110,6 +110,19 @@ non-monocle workspaces.
 - The switcher changes focus only. It does not arrange, move, resize or group
   windows.
 
+## Development
+
+`omarchy plugin validate` takes the plugin folder itself. When this checkout is
+linked into `~/.config/omarchy/plugins/` as a symlink (rather than copied), run
+the checks against the repository path — the validator refuses a folder that
+is itself a symlink:
+
+```sh
+omarchy plugin validate .
+qmllint -I "$OMARCHY_PATH/shell" SwitcherPanel.qml
+node tests/switcher-test.js
+```
+
 ## Removal
 
 Remove the binding block from `~/.config/hypr/bindings.lua` (the two
