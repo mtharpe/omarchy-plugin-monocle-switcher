@@ -107,16 +107,14 @@ letter glyph and their `title`, guarded against null. Floating windows are
 included. Special/minimized workspaces are never gated in (see Gate).
 
 **Card titles.** A card shows the page or app title, wrapped to at most four
-lines, elided past that. **Only a Chromium browser window** can get a profile
-line: when two or more Chrome profiles are configured and the window title
-names its profile (`Page - Profile - Google Chrome`), the card leads with the
-profile's display name in a small bold caption above a hairline rule, and the
-title line shows just the page. Web apps, PWAs and every other window never
-get a label or a rule. Chrome 159 on Linux does not name the profile in
-browser window titles at all, so the line normally stays hidden; the check is
-best-effort for versions that do. Display names come from each browser's
-`Local State` (`jq` scan at load). With a single profile, titles are left
-untouched.
+lines, elided past that. Nothing else is shown. Chrome profiles are
+deliberately not labelled: Chrome 159 on Linux runs every profile in one
+process, puts no profile in browser window titles (no flag or feature string
+exists for it), no longer supports the extension API that could add a title
+preface (`windows.update` rejects `titlePreface`), and gives every maximized
+window the same geometry, so no per-window signal names the profile. A
+best-effort label from Chrome's session files was rejected as unreliable —
+those files list every open tab per profile, so titles are ambiguous.
 
 ## Architecture
 
@@ -234,11 +232,10 @@ stock on non-monocle workspaces.
 
 - No network access, no curl/wget, no package installs from the plugin.
 - No sudo/polkit use; no NOPASSWD anything; no PID files anywhere.
-- Only processes spawned: the `hyprctl` reads, one read-only `bash`/`find`
-  icon-index scan and one read-only `jq` scan of the browsers' `Local State`
-  files at load — plus the user's keybinding calls `omarchy-shell`, and the
-  binding's `hl.is_key_down` checks (in-compositor, no process). No network,
-  no files written.
+- Only processes spawned: the `hyprctl` reads and one read-only `bash`/`find`
+  icon-index scan at load — plus the user's keybinding calls
+  `omarchy-shell`, and the binding's `hl.is_key_down` checks (in-compositor,
+  no process). No network, no files written.
 - Manifest passes `omarchy plugin validate`; no symlinks in the folder.
 
 ## Validation and testing

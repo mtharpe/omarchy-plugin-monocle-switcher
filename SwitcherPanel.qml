@@ -510,58 +510,6 @@ Item {
   readonly property string home: Quickshell.env("HOME")
   readonly property string userIconsPath: (Quickshell.env("XDG_DATA_HOME") || home + "/.local/share") + "/icons/"
 
-  // Chrome profile directories ("Default", "Profile 1") mapped to the display
-  // names set in the browser ("Personal", "Work"), read from each Chromium
-  // family browser's Local State. With two or more profiles, cards show the
-  // profile name instead of page names (see cardTitleFor).
-  property var chromeProfiles: ({})
-
-  readonly property int chromeProfileCount: Object.keys(chromeProfiles).length
-
-  function readChromeProfiles(text) {
-    var profiles = {}
-    var lines = String(text || "").split("\n")
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i]
-      if (!line) continue
-      var tab = line.indexOf("\t")
-      if (tab <= 0) continue
-      var dir = line.slice(0, tab).trim()
-      var name = line.slice(tab + 1).trim()
-      if (!dir) continue
-      profiles[dir] = name || dir
-    }
-    root.chromeProfiles = profiles
-  }
-
-  // The text a card shows for a window, which is its profile name when the
-  // machine has several Chrome profiles and the window is Chromium-family.
-  function cardTitleFor(appId, title) {
-    return Switcher.cardTitle(appId, title, root.chromeProfiles, root.chromeProfileCount)
-  }
-
-  // The profile line above the title, or "" for a window with no profile.
-  function profileLabelFor(appId, title) {
-    return Switcher.profileLabel(appId, title, root.chromeProfiles, root.chromeProfileCount)
-  }
-
-  Process {
-    id: profileScan
-    // "directory<TAB>display name" for every profile of every installed
-    // Chromium family browser. Fixed script; nothing external is interpolated.
-    command: ["bash", "-c",
-      'cfg=${XDG_CONFIG_HOME:-$HOME/.config};' +
-      'for dir in "$cfg/google-chrome" "$cfg/chromium" "$cfg/BraveSoftware/Brave-Browser" "$cfg/microsoft-edge" "$cfg/vivaldi"; do' +
-      '  file="$dir/Local State";' +
-      '  [ -f "$file" ] || continue;' +
-      '  jq -r \'.profile.info_cache // {} | to_entries[] | "\\(.key)\\t\\(.value.name // "")"\' "$file" 2>/dev/null;' +
-      'done'
-    ]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.readChromeProfiles(text)
-    }
-  }
 
   // App and device icons on disk by basename ("zoom" -> ".../apps/zoom.svg").
   // Quickshell.iconPath is an unconstrained themed lookup, and an app name can
@@ -586,7 +534,6 @@ Item {
 
   Component.onCompleted: {
     root.refreshIconIndex()
-    profileScan.running = true
   }
 
   Process {
@@ -801,8 +748,7 @@ Item {
 
             readonly property bool selected: root.selectedIndex === index
             readonly property string iconUrl: root.iconUrlFor(modelData.appId)
-            readonly property string displayTitle: root.cardTitleFor(modelData.appId, modelData.title)
-            readonly property string profileLabel: root.profileLabelFor(modelData.appId, modelData.title)
+            readonly property string displayTitle: String(modelData.title || "")
             readonly property bool iconReady: iconUrl !== "" && icon.status === Image.Ready
             readonly property string fallbackLetter: {
               var title = String(modelData.title || "").trim()
@@ -826,8 +772,7 @@ Item {
 
               Item {
                 width: Style.space(48)
-                // Level with the text block: the icon sits against the middle
-                // of the profile line and the title below it.
+                // Level with the text block beside it.
                 height: textSlot.height
 
                 // The letter stands in until the icon has decoded, and stays
@@ -863,8 +808,7 @@ Item {
                 }
               }
 
-              // The text block: an optional profile line with a rule under it,
-              // then the page or app title.
+              // The text block: the page or app title, wrapped.
               Item {
                 id: textSlot
                 width: Style.space(180)
@@ -874,29 +818,6 @@ Item {
                   id: textColumn
                   width: parent.width
                   anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.space(4)
-
-                  Text {
-                    textFormat: Text.PlainText
-                    visible: card.profileLabel !== ""
-                    width: parent.width
-                    text: card.profileLabel
-                    color: card.contentColor
-                    opacity: 0.75
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
-                    font.bold: true
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                  }
-
-                  Rectangle {
-                    visible: card.profileLabel !== ""
-                    width: parent.width
-                    height: Style.space(1)
-                    color: card.contentColor
-                    opacity: 0.25
-                  }
 
                   Text {
                     textFormat: Text.PlainText

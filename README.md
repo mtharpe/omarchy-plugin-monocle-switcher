@@ -21,14 +21,7 @@ windows need it.
   highlighted window is focused and raised.
 - **Icons and readable titles.** App icons come from the desktop entry, with
   web apps (Chrome PWAs) matched to their launcher by window class. Titles
-  wrap to three lines, so long window names are mostly readable.
-- **Chrome profile line — browser windows only.** When two or more Chrome
-  profiles are configured and a Chrome **browser** window's title names its
-  profile (`Page - Work - Google Chrome`), that card leads with the profile
-  name above a hairline rule and shows just the page below. Web apps, PWAs and
-  every other window never get a profile line. (Chrome 159 on Linux does not
-  put the profile in browser window titles, so in practice the line stays
-  hidden unless a Chrome version starts doing so.)
+  wrap to four lines, so long window names are mostly readable.
 - **Most recent first.** The window you came from leads the strip, and the
   first Tab lands on the next one, so a quick tap-tap is a real toggle.
 - **Focused monitor only.** On a multi-monitor setup the strip appears on the
@@ -169,13 +162,13 @@ selected on release.
 - **Restart after editing:** when this checkout is symlinked into
   `~/.config/omarchy/plugins/`, the shell's file watcher does not see writes
   through the link — run `omarchy restart shell` to load changes.
-- **Titles** wrap to four lines, and a Chrome card puts the profile on its own
-  line above a rule so page names stay readable underneath.
-- **Where the profile comes from:** display names are read from each
-  Chromium-family browser's `Local State` with `jq`, and a browser window's
-  title is the only place Chrome exposes which profile it belongs to. Web app
-  window classes name a profile directory, but because the line is for browser
-  windows only it is never used for a label.
+- **Titles** wrap to four lines.
+- **Chrome profiles are not shown.** Chrome 159 on Linux runs every profile in
+  one process and puts no profile in window titles: there is no flag for it,
+  `windows.update` now rejects `titlePreface`, and geometry is shared by
+  maximized windows, so a browser window carries nothing that names its
+  profile. Cards show page titles only. (Web-app window classes do end in the
+  profile directory, but the switcher does not label those either.)
 - **What it is not:** a window arranger, a shallow-focus switcher, or an
   overlay for every workspace. It switches focus only, and only on monocle.
 
