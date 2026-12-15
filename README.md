@@ -1,17 +1,43 @@
 # Monocle switcher
 
-An [Omarchy](https://omarchy.org/) shell plugin. On workspaces whose layout is
-`monocle` (windows stacked full-screen on top of each other), `Alt+Tab` shows
-a small centered strip of app icons and window titles, like GNOME's window
-switcher: cycle with Tab, click a card to switch, and the highlighted window
-is chosen only once you let the keys go — nothing commits while Tab or Alt is
-still held. On every other workspace the same keys dispatch Omarchy's stock
-next-and-raise behavior and no strip appears.
+A GNOME-style **Alt+Tab strip for Omarchy's monocle (stacked) workspaces**: a
+row of app icons and window titles on the focused monitor, cycled with Tab,
+committed when you let the keys go. On every other workspace `Alt+Tab` stays
+exactly Omarchy's stock next-and-raise — the strip only exists where stacked
+windows need it.
 
-The plugin is a single panel loaded in-process by the Omarchy shell. It does
-not start another process, does not use the network, and does not modify
-Omarchy's own files. The full design is in
-[docs/design.md](docs/design.md).
+![The switcher open over a monocle workspace](docs/screenshots/strip-hero.png)
+
+![Close-up of the strip: folder, terminal, image and terminal cards, the image card selected](docs/screenshots/strip-closeup.png)
+
+## What it does
+
+- **Strip on monocle, stock everywhere else.** Pressing Alt+Tab looks at the
+  workspace holding the focused window. A `monocle` workspace with two or more
+  windows gets the strip; every other layout dispatches Omarchy's own stock
+  pair (`cycle_next` + `bring_to_top`, or the reverse order backwards).
+- **GNOME semantics.** Nothing is chosen while the keys are held. Tap Tab to
+  move the highlight; when you let go of Alt (or of everything), the
+  highlighted window is focused and raised.
+- **Icons and readable titles.** App icons come from the desktop entry, with
+  web apps (Chrome PWAs) matched to their launcher by window class. Titles
+  wrap to three lines, so long window names are mostly readable.
+- **Most recent first.** The window you came from leads the strip, and the
+  first Tab lands on the next one, so a quick tap-tap is a real toggle.
+- **Focused monitor only.** On a multi-monitor setup the strip appears on the
+  monitor whose window you are switching, never on the other one.
+- **Clicks work.** The strip takes no keyboard focus, and its input mask is
+  limited to the cards: click a card to switch to it, click anywhere else and
+  the click goes through to the app.
+- **Looks like the rest of the shell.** Cards use Omarchy's theme tokens, so
+  they follow every theme and stay legible over a transparent bar.
+
+| Focused window's workspace | `Alt+Tab` does |
+| --- | --- |
+| `monocle` with 2+ windows | the strip |
+| `monocle` with 1 window | nothing (stock no-ops too) |
+| any other layout | stock next-and-raise |
+| a special workspace (e.g. the quake console) | stock, onto that workspace |
 
 ## Install
 
@@ -27,7 +53,7 @@ or add it through Omarchy:
 omarchy plugin add https://github.com/mtharpe/omarchy-plugin-monocle-switcher
 ```
 
-Then enable it and add the keybindings below:
+Then enable it:
 
 ```sh
 omarchy plugin enable io.github.mtharpe.monocle-switcher
@@ -89,69 +115,60 @@ o.bind("ALT + Alt_L", "Window switcher commit", switcher_commit, alt_release)
 o.bind("ALT + Alt_R", "Window switcher commit", switcher_commit, alt_release)
 ```
 
-`o.rebind` (not plain `o.bind`) matters: Omarchy's stock config binds two
-dispatchers to Alt+Tab, and leaving them in place would cycle twice per press.
-The release half is bound on the **Alt** keys, not Tab, so the strip survives
-between Tab taps and Alt release commits — `o.bind_hold` cannot express that
-(its release fires on Tab). The repeating timer is what makes holding the keys
-harmless: while Tab or Alt is down it keeps waiting, so nothing is chosen until
-they are let go; the Alt release, when it fires, just commits without waiting
-for the next tick.
+Why it is shaped like this:
 
-Each tap advances one window — the same one-window-per-tap behavior as stock
-Alt+Tab. For hold-to-cycle, pass `{ repeating = true }` to the two `o.rebind`
-calls; note this also makes the stock fallback auto-cycle while held on
-non-monocle workspaces.
+- `o.rebind`, not `o.bind`: Omarchy ships two stock Alt+Tab binds, and leaving
+  them in place would cycle twice per press.
+- The release half is on the **Alt** keys, not Tab, so tapping Tab cycles and
+  the strip survives — `o.bind_hold` cannot express that (its release fires on
+  Tab).
+- The repeating timer is what makes holding the keys harmless: while Tab or
+  Alt is down it keeps waiting, so nothing is chosen until they are let go.
+  The Alt release, when it fires, commits without waiting for the next tick.
+
+Each tap advances one window. For hold-to-cycle, add `{ repeating = true }` to
+the two `o.rebind` calls; note this also makes the stock fallback auto-cycle
+while held on non-monocle workspaces.
 
 ## Usage
 
-- **Monocle only.** Every keypress checks the layout of the workspace holding
-  the focused window, read straight from `hyprctl` (so it works even on the
-  first Alt+Tab after a shell restart). With `tiledLayout == "monocle"` and at
-  least two windows, the strip opens on the focused monitor and Tab /
-  Shift+Tab move the selection forward and back with wrap-around. With a
-  single window, nothing happens. An open special workspace (e.g. the quake
-  console) is evaluated as itself and is never monocle, so that press stays
-  stock.
-- **Elsewhere, stock behavior.** Any other layout dispatches Omarchy's plain
-  stock pair for that direction — `cycle_next` then `bring_to_top` for next;
-  `alter_zorder({ mode = "bottom" })` then `cycle_next({ next = false })` for
-  previous — and never shows the strip.
-- **Letting go commits.** Nothing is chosen while the keys are held: the
-  bindings poll Hyprland for whether Tab or either Alt is still down, and the
-  highlighted window is committed once they are all up (at once when the Alt
-  release bind fires). A release with no session open does nothing.
-- **Click.** Clicking a card commits that window. Clicks outside the strip
-  pass through to the application below; the strip takes no keyboard focus.
+1. Hold Alt, tap Tab (or Shift+Tab) to move the highlight.
+2. Pause as long as you like — the strip waits while a key is down.
+3. Let go: the highlighted window comes forward and the strip hides.
+4. Or click a card to switch to it immediately. Clicks outside the strip go
+   to the window underneath.
 
-## Dependencies
+An Escape-to-cancel key is not shipped; the strip always commits what is
+selected on release.
 
-- Omarchy 4.6.1 or newer, with its shell running (developed against 4.6.1).
-- Hyprland 0.57 or newer.
-- `node` only to run the unit tests in `tests/`; not needed at runtime.
+## Requirements
 
-## Notes
+- Omarchy 4.6.1 or newer with its shell running (`omarchy-shell`). Developed
+  against 4.6.1 / Quickshell 0.3.2.
+- Hyprland 0.57 or newer (Lua config; the bindings use `hl.is_key_down` and
+  `hl.timer`).
+- `node` only for the unit tests in `tests/`; not needed at runtime.
 
-- Hyprland 0.57.2 quirk: plain `cycle_next` is a no-op on monocle workspaces
-  (focus never moves); with `{ tiled = true }` it cycles. This is why stock
-  Alt+Tab does nothing on monocle there, and why the plugin never relies on
-  `cycle_next` for monocle — commit dispatches focus by address and then
-  `alter_zorder({ mode = "top" })`, which works on monocle.
-- The non-monocle fallback uses the plain stock dispatchers, which are correct
-  on dwindle and leave stock behavior unchanged.
-- App icons are resolved against an index of app/device icons on disk before
-  the theme's generic lookup. A desktop entry naming a generic icon (Zoom's
-  web app uses `Icon=zoom`, which breeze renders as a magnifying glass) still
-  shows the real app logo, taken from hicolor's `apps/` directory.
-- The switcher changes focus only. It does not arrange, move, resize or group
-  windows.
+## Notes and caveats
+
+- **Hyprland 0.57.2 quirk:** plain `cycle_next` is a no-op on monocle
+  workspaces. That is why stock Alt+Tab does nothing there, and why the
+  switcher never relies on it: committing dispatches focus by window address
+  and then `alter_zorder({ mode = "top" })`, which works on monocle.
+- **Icons:** names are resolved against a small index of app/device icons on
+  disk before the theme's generic lookup, so an app whose desktop entry names
+  a generic icon (Zoom's web app uses `Icon=zoom`, which breeze renders as a
+  magnifying glass) still shows the real logo.
+- **Restart after editing:** when this checkout is symlinked into
+  `~/.config/omarchy/plugins/`, the shell's file watcher does not see writes
+  through the link — run `omarchy restart shell` to load changes.
+- **What it is not:** a window arranger, a shallow-focus switcher, or an
+  overlay for every workspace. It switches focus only, and only on monocle.
 
 ## Development
 
-`omarchy plugin validate` takes the plugin folder itself. When this checkout is
-linked into `~/.config/omarchy/plugins/` as a symlink (rather than copied), run
-the checks against the repository path — the validator refuses a folder that
-is itself a symlink:
+`omarchy plugin validate` takes the plugin folder itself; when the folder is a
+symlink it refuses, so run the checks against this repository path:
 
 ```sh
 omarchy plugin validate .
@@ -159,24 +176,33 @@ qmllint -I "$OMARCHY_PATH/shell" SwitcherPanel.qml
 node tests/switcher-test.js
 ```
 
-`qmllint` needs the shell's import root on this machine, since the plugin
-imports `qs.*` from `$OMARCHY_PATH/shell`:
+`qmllint` needs an import root that resolves the shell's `qs.*` modules (a
+build root of `$OMARCHY_PATH/shell` built with the shell's qmldir works too).
+`Style.font` warnings from `QObject` are expected; there must be no errors.
 
-```sh
-qmllint -I ~/.cache/qmllint-root SwitcherPanel.qml   # 0 errors; Style.font warnings are expected
-```
+The panel is one QML file (`SwitcherPanel.qml`) plus pure logic in
+`Switcher.js` (gate decision, MRU ordering, stepping, icon-index parsing),
+unit-tested in node. The design rationale is in [docs/design.md](docs/design.md).
 
-When the folder is symlinked, saving a file does not reload the running
-shell (its file watcher does not see writes through the link) and
-`omarchy-shell shell reloadPlugins` can leave the old panel answering.
-`omarchy restart shell` loads the fresh code.
+## Security
+
+- Runs entirely inside `omarchy-shell`; no second Quickshell process, no DBus
+  target, no root, no files outside this folder.
+- No network access, no downloads, no package installs, no sudo/polkit.
+- Processes spawned: `hyprctl -j activewindow` / `-j workspaces` for the gate
+  read, and one read-only `bash`/`find` icon-index scan at load. All local and
+  read-only.
+- Window titles are displayed as plain text (never interpreted as rich text).
 
 ## Removal
 
-Remove the binding block from `~/.config/hypr/bindings.lua` (the two
-`o.rebind` lines and the two `hl.bind` release lines; Omarchy's stock Alt+Tab
-returns on the next reload), then:
+Remove the binding block from `~/.config/hypr/bindings.lua` (Omarchy's stock
+Alt+Tab returns on the next reload), then:
 
 ```sh
 omarchy plugin remove io.github.mtharpe.monocle-switcher
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
