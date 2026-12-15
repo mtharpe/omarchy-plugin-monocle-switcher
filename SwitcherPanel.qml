@@ -744,12 +744,12 @@ Item {
     // than a full-screen wall.
     readonly property var layout: Switcher.grid(root.entries.length, width - Style.space(48),
                                                Math.floor(height * 0.7), gap, steps)
-    readonly property var size: steps[layout.step]
+    readonly property var cardSize: steps[layout.step]
     // The widest row, and so the block's width: full rows unless there is only
     // a partial one.
     readonly property int perRow: Math.min(layout.columns, root.entries.length)
-    readonly property real gridWidth: perRow * size.width + Math.max(0, perRow - 1) * gap
-    readonly property real gridHeight: layout.rows * size.height +
+    readonly property real gridWidth: perRow * cardSize.width + Math.max(0, perRow - 1) * gap
+    readonly property real gridHeight: layout.rows * cardSize.height +
       Math.max(0, layout.rows - 1) * gap
 
     Item {
@@ -773,7 +773,7 @@ Item {
             required property int index
 
             width: surface.gridWidth
-            height: surface.size.height
+            height: surface.cardSize.height
 
             Row {
               anchors.horizontalCenter: parent.horizontalCenter
@@ -801,8 +801,8 @@ Item {
                   }
                   readonly property color contentColor: selected ? Commons.Color.background : Commons.Color.foreground
 
-                  width: surface.size.width
-                  height: surface.size.height
+                  width: surface.cardSize.width
+                  height: surface.cardSize.height
                   radius: Style.cornerRadius
                   color: selected ? Commons.Color.accent : Commons.Color.background
                   border.width: Style.space(1)
@@ -815,14 +815,14 @@ Item {
                     // The letter stands in until the icon has decoded, and stays
                     // when the app has no resolvable icon at all.
                     Item {
-                      width: surface.size.icon
-                      height: surface.size.icon
+                      width: surface.cardSize.icon
+                      height: surface.cardSize.icon
                       anchors.horizontalCenter: parent.horizontalCenter
 
                       Rectangle {
                         anchors.centerIn: parent
-                        width: surface.size.icon
-                        height: surface.size.icon
+                        width: surface.cardSize.icon
+                        height: surface.cardSize.icon
                         visible: !card.iconReady
                         radius: Style.cornerRadius
                         color: card.selected
@@ -844,7 +844,7 @@ Item {
                         id: icon
                         anchors.centerIn: parent
                         visible: card.iconUrl !== ""
-                        implicitSize: surface.size.icon
+                        implicitSize: surface.cardSize.icon
                         asynchronous: true
                         source: card.iconUrl
                       }
@@ -861,7 +861,7 @@ Item {
                       width: Style.space(150)
                       horizontalAlignment: Text.AlignHCenter
                       wrapMode: Text.Wrap
-                      maximumLineCount: surface.size.lines
+                      maximumLineCount: surface.cardSize.lines
                       elide: Text.ElideRight
                     }
                   }

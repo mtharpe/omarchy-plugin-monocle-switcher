@@ -1,7 +1,7 @@
 # Monocle switcher
 
 A GNOME-style **Alt+Tab strip for Omarchy's monocle (stacked) workspaces**: a
-row of app icons and window titles on the focused monitor, cycled with Tab,
+grid of app icons and window titles on the focused monitor, cycled with Tab,
 committed when you let the keys go. On every other workspace `Alt+Tab` stays
 exactly Omarchy's stock next-and-raise — the strip only exists where stacked
 windows need it.

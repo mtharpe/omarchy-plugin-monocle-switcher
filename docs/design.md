@@ -71,8 +71,8 @@ highlighted with `Commons.Color.accent`; style via `Style.space()` /
 `Style.font.*` / `Commons.Color` so every theme and a transparent bar work.
 
 **Grid, never a scroll.** Cards are taller than they are wide (icon above the
-title) and they wrap: columns are as many as the width allows, rows are
-balanced across them (10 cards are 5 + 5) so a short last row stays centred,
+title) and they wrap: rows are filled to the width, then columns are balanced
+down (10 cards are 5 + 5, 15 are 8 + 7) so a short last row stays centred,
 and the block is capped at 70% of the monitor height. A card-size step
 (four title lines, then three, two, one; the icon shrinks 48 → 32 at two
 lines) is chosen by `Switcher.grid` — the first whose rows fit the cap. Past
