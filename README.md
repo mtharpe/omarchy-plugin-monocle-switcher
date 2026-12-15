@@ -21,10 +21,10 @@ Either copy this folder into your plugins directory:
 cp -r io.github.mtharpe.monocle-switcher ~/.config/omarchy/plugins/
 ```
 
-or, once the repository is hosted, add it through Omarchy:
+or add it through Omarchy:
 
 ```sh
-omarchy plugin add <git-url>
+omarchy plugin add https://github.com/mtharpe/omarchy-plugin-monocle-switcher
 ```
 
 Then enable it and add the keybindings below:
