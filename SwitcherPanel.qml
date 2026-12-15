@@ -706,9 +706,32 @@ Item {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     anchors { top: true; bottom: true; left: true; right: true }
 
-    // Input is limited to the cards; a click anywhere else passes through to
-    // the windows below.
-    mask: Region { item: gridBox }
+    // Input goes to the cards only; a click anywhere else passes through to
+    // the windows below. The rows above the last one are full-width, so they
+    // are one rectangle; the last row is its own narrower rectangle, leaving
+    // the empty space beside a short last row unmasked.
+    mask: Region {
+      Region { item: fullRowsMask }
+      Region { item: lastRowMask }
+    }
+
+    Item {
+      id: fullRowsMask
+      x: gridBox.x
+      y: gridBox.y
+      width: surface.gridWidth
+      height: surface.layout.rows > 1
+        ? (surface.layout.rows - 1) * surface.cardSize.height + (surface.layout.rows - 2) * surface.gap
+        : 0
+    }
+
+    Item {
+      id: lastRowMask
+      x: gridBox.x + (surface.gridWidth - width) / 2
+      y: gridBox.y + (surface.layout.rows - 1) * (surface.cardSize.height + surface.gap)
+      width: surface.lastRowWidth
+      height: surface.layout.lastRow > 0 ? surface.cardSize.height : 0
+    }
 
     // The height of one wrapped title line, which sets a card's height for a
     // step (see steps below).
@@ -751,6 +774,10 @@ Item {
     readonly property real gridWidth: perRow * cardSize.width + Math.max(0, perRow - 1) * gap
     readonly property real gridHeight: layout.rows * cardSize.height +
       Math.max(0, layout.rows - 1) * gap
+    // The span of the last row, narrower than the block when it is partial.
+    readonly property real lastRowWidth: layout.lastRow > 0
+      ? layout.lastRow * cardSize.width + Math.max(0, layout.lastRow - 1) * gap
+      : 0
 
     Item {
       id: gridBox

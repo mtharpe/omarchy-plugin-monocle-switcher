@@ -68,10 +68,11 @@ function clamp(current, length) {
 // height} each). The first step whose rows fit availableHeight wins; the last
 // step is used even if it does not, and the caller clips. Columns are then
 // balanced across the rows (10 cards are 5 + 5, not 9 + 1) so the short last
-// row stays centred. No cards, no grid.
+// row stays centred. lastRow is how many cards that last row holds, for the
+// input mask. No cards, no grid.
 function grid(count, availableWidth, availableHeight, gap, sizes) {
   var n = Number(count)
-  var out = { step: 0, columns: 0, rows: 0 }
+  var out = { step: 0, columns: 0, rows: 0, lastRow: 0 }
   if (!isFinite(n) || n < 1) return out
   n = Math.floor(n)
   var steps = (sizes && typeof sizes.length === "number") ? sizes : []
@@ -104,6 +105,7 @@ function grid(count, availableWidth, availableHeight, gap, sizes) {
       out.step = i
       out.columns = columns
       out.rows = rows
+      out.lastRow = n - (rows - 1) * columns
       return out
     }
   }

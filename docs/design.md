@@ -64,7 +64,9 @@ usual. So a fast tap is one advance, never a flash left on screen.
 
 **The strip.** One layer-shell surface on the **focused monitor only**,
 overlay layer, transparent background, **input mask limited to the cards**
-(clicks outside pass through to apps), no keyboard focus taken. Centered on
+(the full rows are one rectangle and the last row its own narrower rectangle,
+so clicks beside a short last row reach the apps below), no keyboard focus
+taken. Centered on
 both axes. A grid of cards, each: app icon above a window title wrapped to at
 most four lines (150px of text, centred, elided past that), selected card
 highlighted with `Commons.Color.accent`; style via `Style.space()` /

@@ -179,4 +179,15 @@ assert.deepStrictEqual(g(1, 1872, 756), { step: 0, columns: 1, rows: 1 })
 assert.deepStrictEqual(g(0, 1872, 756), { step: 0, columns: 0, rows: 0 })
 assert.deepStrictEqual(g(NaN, 1872, 756), { step: 0, columns: 0, rows: 0 })
 
+// lastRow: how many cards the final row holds, so the input mask can follow
+// that row's narrower span instead of the whole block.
+function lr(count, w, h) { return S.grid(count, w, h, 12, SIZES).lastRow }
+assert.strictEqual(lr(15, 1872, 756), 7)   // 8 + 7
+assert.strictEqual(lr(10, 1872, 756), 5)   // 5 + 5
+assert.strictEqual(lr(9, 1806, 756), 9)    // one full row
+assert.strictEqual(lr(3, 100, 2000), 1)    // one column
+assert.strictEqual(lr(1, 1872, 756), 1)
+assert.strictEqual(lr(0, 1872, 756), 0)
+assert.strictEqual(lr(NaN, 1872, 756), 0)
+
 console.log("switcher-test: ok")
