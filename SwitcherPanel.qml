@@ -807,9 +807,15 @@ Item {
                 color: card.contentColor
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
+                // Up to three lines, so even long window titles are mostly
+                // readable; anything past that is elided on the last line.
+                width: Style.space(180)
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
                 elide: Text.ElideRight
-                maximumLineCount: 1
-                width: Math.min(implicitWidth, Style.space(180))
+                // Short titles sit level with the icon instead of at its top.
+                height: Math.max(Style.space(48), implicitHeight)
+                verticalAlignment: Text.AlignVCenter
               }
             }
 

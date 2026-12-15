@@ -66,7 +66,9 @@ usual. So a fast tap is one advance, never a flash left on screen.
 overlay layer, transparent background, **input mask limited to the strip**
 (clicks outside pass through to apps), no keyboard focus taken. Horizontally
 centered, near the vertical center. A row of cards, each: app icon (48px) +
-window title (elided), selected card highlighted with `Commons.Color.accent`;
+window title wrapped to at most three lines (180px wide, elided past that,
+vertically centered against the icon), selected card highlighted with
+`Commons.Color.accent`;
 style via `Style.space()` / `Style.font.*` / `Commons.Color` so every theme
 and a transparent bar work.
 
@@ -250,7 +252,7 @@ Manual checklist:
 
 ## Open items left to the builder
 
-- Exact card size/padding and title elide width; icon fallback glyph.
+- Exact card padding; icon fallback glyph.
 - Test harness details for `Switcher.js` (node import of a `.pragma library`
   file, mirroring `duration-test.js`).
 
