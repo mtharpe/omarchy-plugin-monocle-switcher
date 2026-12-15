@@ -107,16 +107,15 @@ letter glyph and their `title`, guarded against null. Floating windows are
 included. Special/minimized workspaces are never gated in (see Gate).
 
 **Card titles.** A card shows the page or app title, wrapped to at most four
-lines, elided past that. When the machine has **two or more Chrome profiles**,
-a Chromium-family card leads with the profile's display name ("Personal",
-"Work", …) in a small bold caption above a hairline rule, with the title
-underneath. A Chrome web app names its profile directory in its window class
-(`…-Profile_1` -> "Profile 1"), resolved against the display names in each
-browser's `Local State` (`jq` scan at load); a plain browser window has only
-`google-chrome` as its class, so it gets the profile line only when Chrome
-spells it out in the title (`Page - Profile - Google Chrome`, in which case
-the title line shows just the page). A window with no profile renders as a
-normal card: no label, no rule. With a single profile, titles are left
+lines, elided past that. **Only a Chromium browser window** can get a profile
+line: when two or more Chrome profiles are configured and the window title
+names its profile (`Page - Profile - Google Chrome`), the card leads with the
+profile's display name in a small bold caption above a hairline rule, and the
+title line shows just the page. Web apps, PWAs and every other window never
+get a label or a rule. Chrome 159 on Linux does not name the profile in
+browser window titles at all, so the line normally stays hidden; the check is
+best-effort for versions that do. Display names come from each browser's
+`Local State` (`jq` scan at load). With a single profile, titles are left
 untouched.
 
 ## Architecture

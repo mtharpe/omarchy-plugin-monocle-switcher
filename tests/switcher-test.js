@@ -152,14 +152,6 @@ assert.deepStrictEqual(Object.keys(S.parseIconIndex("")), [])
 
 var profiles = { Default: "Personal", "Profile 1": "Work", "Profile 2": "disciplechristianmc.com" }
 
-assert.strictEqual(S.chromeProfileDir("chrome-messages.google.com__web_conversations-Profile_1"), "Profile 1")
-assert.strictEqual(S.chromeProfileDir("chrome-app.zoom.us__wc_home-Default"), "Default")
-assert.strictEqual(S.chromeProfileDir("chrome-replit.com__-Default"), "Default")
-assert.strictEqual(S.chromeProfileDir("google-chrome"), "")
-assert.strictEqual(S.chromeProfileDir("chrome-x__y-"), "")
-assert.strictEqual(S.chromeProfileDir("firefox"), "")
-assert.strictEqual(S.chromeProfileDir(null), "")
-
 assert.strictEqual(S.isChromeBrowserApp("google-chrome"), true)
 assert.strictEqual(S.isChromeBrowserApp("Google-Chrome"), true)
 assert.strictEqual(S.isChromeBrowserApp("chromium"), true)
@@ -179,9 +171,10 @@ assert.strictEqual(S.profileLabel("chrome-app.zoom.us__wc_home-Default", "Home",
 assert.strictEqual(S.profileLabel("google-chrome", "Inbox - Work - Google Chrome", profiles, 0), "")
 assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 1), "Home")
 assert.strictEqual(S.cardTitle("google-chrome", "Inbox - Work - Google Chrome", profiles, 0), "Inbox - Work - Google Chrome")
-// Two or more: a web app card labels its profile and keeps its title.
-assert.strictEqual(S.profileLabel("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "Personal")
-assert.strictEqual(S.profileLabel("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "Work")
+// Two or more profiles: only browser windows can get a profile line, and only
+// when their title names the profile; web apps and everything else never do.
+assert.strictEqual(S.profileLabel("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "")
+assert.strictEqual(S.profileLabel("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "")
 assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "Home")
 assert.strictEqual(S.cardTitle("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "Google Messages for web: Conversations")
 // A browser window labels the profile only when the title names it, and the

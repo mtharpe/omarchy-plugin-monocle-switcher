@@ -134,12 +134,11 @@ function parseIconIndex(text) {
 
 // ---- Chromium profiles ---------------------------------------------------
 //
-// Chrome-based browsers name a web app's profile directory in the window
-// class: "chrome-messages.google.com__web_conversations-Profile_1" was made
-// under the profile in "Profile 1". A browser window's class is only ever
-// "google-chrome" (or the sibling browsers), so its profile can only come
-// from the window title, which Chrome formats as "Page - Profile - Browser"
-// in the sessions where it names the profile at all.
+// Only a Chromium **browser** window gets a profile line, never a web app or
+// any other window. A browser window's class is only ever "google-chrome"
+// (or a sibling browser), so the profile can only come from the window title,
+// which Chrome formats as "Page - Profile - Browser" in the sessions where it
+// names the profile at all.
 
 function isChromeBrowserApp(appId) {
   var value = String(appId === undefined || appId === null ? "" : appId).toLowerCase()
@@ -150,20 +149,6 @@ function isChromeBrowserApp(appId) {
   ]
   for (var i = 0; i < known.length; i++) if (value === known[i]) return true
   return false
-}
-
-// The profile directory named at the end of a Chrome web app class, with the
-// class's underscores turned back into spaces: "Profile_1" -> "Profile 1".
-// Anything that is not a web app class, or does not end in a directory name,
-// gives "".
-function chromeProfileDir(appId) {
-  var id = String(appId === undefined || appId === null ? "" : appId)
-  if (id.indexOf("chrome-") !== 0 && id.indexOf("chromium-") !== 0) return ""
-  var dash = id.lastIndexOf("-")
-  if (dash <= 0 || dash === id.length - 1) return ""
-  var dir = id.slice(dash + 1)
-  if (!/^[A-Za-z0-9_]+$/.test(dir)) return ""
-  return dir.replace(/_/g, " ")
 }
 
 // The display name of a configured profile when a browser window's title
@@ -184,20 +169,16 @@ function chromeProfileFromTitle(title, profiles) {
   return ""
 }
 
-// The display name of the profile a Chromium-family window belongs to, or ""
-// when there is none to show: a single profile configured, a window from
-// another browser, or a browser window whose title does not name the profile.
-// Two or more profiles configured is what turns the label on at all.
+// The display name of the profile a Chromium **browser** window belongs to,
+// or "" when there is none to show: a single profile configured, a window
+// from another browser, or (usually) a browser window whose title does not
+// name the profile. Chrome names the profile in a window title only in some
+// sessions, so this line is best-effort. Web apps and every other window
+// never get a profile line.
 function profileLabel(appId, title, profiles, profileCount) {
   if (Number(profileCount) < 2) return ""
-  var dir = chromeProfileDir(appId)
-  if (dir && profiles && Object.prototype.hasOwnProperty.call(profiles, dir)) {
-    var name = String(profiles[dir] || "")
-    if (name) return name
-  }
-  if (isChromeBrowserApp(appId))
-    return chromeProfileFromTitle(title, profiles || {})
-  return ""
+  if (!isChromeBrowserApp(appId)) return ""
+  return chromeProfileFromTitle(title, profiles || {})
 }
 
 // The page or app part of a window's title. A browser window whose title

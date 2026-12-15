@@ -22,11 +22,13 @@ windows need it.
 - **Icons and readable titles.** App icons come from the desktop entry, with
   web apps (Chrome PWAs) matched to their launcher by window class. Titles
   wrap to three lines, so long window names are mostly readable.
-- **Chrome profiles above the title.** When two or more profiles are set up in
-  a Chromium-family browser, its cards lead with the profile's display name
-  ("Personal", "Work", …) above a hairline rule, with the page or app title
-  below — so account context and page content are both visible, and windows
-  from different profiles are told apart at a glance.
+- **Chrome profile line — browser windows only.** When two or more Chrome
+  profiles are configured and a Chrome **browser** window's title names its
+  profile (`Page - Work - Google Chrome`), that card leads with the profile
+  name above a hairline rule and shows just the page below. Web apps, PWAs and
+  every other window never get a profile line. (Chrome 159 on Linux does not
+  put the profile in browser window titles, so in practice the line stays
+  hidden unless a Chrome version starts doing so.)
 - **Most recent first.** The window you came from leads the strip, and the
   first Tab lands on the next one, so a quick tap-tap is a real toggle.
 - **Focused monitor only.** On a multi-monitor setup the strip appears on the
@@ -170,11 +172,10 @@ selected on release.
 - **Titles** wrap to four lines, and a Chrome card puts the profile on its own
   line above a rule so page names stay readable underneath.
 - **Where the profile comes from:** display names are read from each
-  Chromium-family browser's `Local State` with `jq`. A web app window names
-  its profile directory in its window class, so its card always has the
-  profile line; a plain browser window only does when Chrome itself puts the
-  profile in the window title (Chrome does not do that in every session), and
-  otherwise renders as a normal single-title card with no rule.
+  Chromium-family browser's `Local State` with `jq`, and a browser window's
+  title is the only place Chrome exposes which profile it belongs to. Web app
+  window classes name a profile directory, but because the line is for browser
+  windows only it is never used for a label.
 - **What it is not:** a window arranger, a shallow-focus switcher, or an
   overlay for every workspace. It switches focus only, and only on monocle.
 
