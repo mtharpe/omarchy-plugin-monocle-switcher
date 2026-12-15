@@ -27,8 +27,11 @@ ignore_mods = true, non_consuming = true` — a modifier's mask changes between
 press and release, so the keysym is matched with `ignore_mods`, the same form
 Omarchy's dictation binds use — and they never take Alt from apps. (Bind them
 through `o.bind`, which is what carries a description; `hl.bind(keys,
-dispatcher, options)` takes no description argument.) If the config reloads
-mid-hold the flag is lost; the stop commit below closes the session.
+dispatcher, options)` takes no description argument.) Two repeating "hold"
+binds on the same Tab chords touch a heartbeat file while Tab stays down; the
+plugin's commit timer restarts on each touch, so holding the keys never
+commits, and the selection commits once they are let go. If the config reloads
+mid-hold the flag is lost; the timer's fallback closes the session.
 
 **Gate.** On every `step`, the **focused window's workspace** decides (not
 `activeworkspace`), so an open special workspace — the quake console over a
@@ -74,24 +77,27 @@ in Quickshell 0.3.2). New session: selected = the focused window if it is in
 the list, else the first (or last, for a reverse step); `step` moves with
 wrap.
 
-**Commit.** The selection commits when the user **stops stepping**: 600 ms
-after the last step (the timer restarts on every step and Tab press), or the
-moment Alt is released if that release reaches the plugin first. GNOME's
-Alt+Tab commits on release; the release bind is real but is not the only path,
-so stopping on a card always selects it. Either path then dispatches
+**Commit.** Nothing is chosen while the keys are held. The two press binds
+each touch a heartbeat file (`$XDG_RUNTIME_DIR/omarchy-monocle-switcher.heartbeat`,
+in-compositor `io.open`, no process) and two repeating "hold" binds on the
+same Tab chords keep touching it while Tab stays down; the plugin watches the
+file and restarts a 600 ms timer on every touch, and on every step. So a held
+key never commits, and the selection commits when the keys are let go: at once
+when the Alt release reaches the plugin, else 600 ms after the last heartbeat
+or step. Either path dispatches
 `hl.dsp.focus({ window = "address:0x…" })` then
 `hl.dsp.window.alter_zorder({ mode = "top", … })`, and hides. `commit()` is a
 no-op when no session is open, so a stray release can't move focus; a release
-that arrives within 1.5 s of a session that already committed (the idle path
-won) is ignored rather than remembered as an orphan for the next press.
+that arrives within 1.5 s of a session that already committed is ignored
+rather than remembered as an orphan for the next press.
 
-**Nothing to cancel in v1.** Stopping commits. An Escape-cancel binding is a
+**Nothing to cancel in v1.** Letting go commits. An Escape-cancel binding is a
 documented optional extra, not shipped by default.
 
-**Safety.** The 600 ms stop commit is also the safety net: no session can be
-left on screen with no commit behind it. The timer fires only while a session
-is open, and checks that the focused workspace is still the session's before
-committing, so it never steals focus back to a workspace the user left.
+**Safety.** The heartbeat plus timer are also the safety net: a session cannot
+be left on screen with no commit behind it, and the timer fires only while a
+session is open after checking that the focused workspace is still the
+session's, so it never steals focus back to a workspace the user left.
 
 **What counts as a window.** Toplevels whose `workspace.id` equals the gated
 workspace id. Dialogs are excluded where detectable (`wayland.parent`);
@@ -191,8 +197,8 @@ stock on non-monocle workspaces.
   another monitor mid-session, commit still targets the stored address.
 - Hover highlights a card for the pointer only; clicking commits that card.
   Keyboard selection is unchanged by hover.
-- 600 ms stop commit (release also commits when delivered); no Escape binding
-  shipped (documented optional).
+- 600 ms commit fallback after the last step or held-key heartbeat; the Alt
+  release commits at once; no Escape binding shipped (documented optional).
 - Dialogs excluded from the list; floating windows included; minimized
   special workspaces excluded.
 - Strip draws with `Surface`-style tokens from `Commons` (no direct host bar
@@ -216,7 +222,9 @@ stock on non-monocle workspaces.
 - No sudo/polkit use; no NOPASSWD anything; no PID files anywhere.
 - Only processes spawned: the `hyprctl` reads and one read-only
   `bash`/`find` icon-index scan at load — plus the user's keybinding calls
-  `omarchy-shell`. No network, no writes.
+  `omarchy-shell`. No network, no writes outside
+  `$XDG_RUNTIME_DIR/omarchy-monocle-switcher.heartbeat` (written by the
+  user's bindings, read by the plugin).
 - Manifest passes `omarchy plugin validate`; no symlinks in the folder.
 
 ## Validation and testing
@@ -235,8 +243,9 @@ Manual checklist:
 3. Click a card → that window focused, strip hides.
 4. Dwindle/dwindle-like workspace: Alt+Tab = stock next-and-raise; no strip.
 5. Monocle with one window: nothing happens.
-6. Stop on a card without releasing Alt: after 600 ms that window is focused
-   and the strip hides, whether or not the release bind fired.
+6. Hold Alt+Tab still: nothing commits while Tab is down (the repeating hold
+   binds keep the heartbeat going); let go and the highlighted window gets
+   focus.
 7. Two monitors: strip appears on the focused one.
 8. Theme switch and transparent bar: strip remains legible.
 

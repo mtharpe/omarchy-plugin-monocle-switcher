@@ -332,10 +332,11 @@ Item {
     root.commit()
   }
 
-  // Commits what is selected once the user stops stepping: the same result
-  // as releasing Alt, for the case where the release reaches Hyprland but the
-  // plugin's open session never hears about it. Restarted on every step, so
-  // pausing on a card selects it the way GNOME's Alt+Tab does.
+  // Commits what is selected once the keys are let go. A step restarts it, and
+  // so does the compositor's heartbeat while Alt+Tab is held (below), so a held
+  // key never commits; releasing Alt commits at once through its own binding,
+  // and otherwise the selection commits 600 ms after the last step or
+  // heartbeat — the "stop on a card" behavior.
   Timer {
     id: commitTimer
     interval: 600
@@ -346,6 +347,20 @@ Item {
       var current = root.focusedGateWorkspace()
       if (current.special || current.id !== root.workspaceId) root.endSession()
       else root.commit()
+    }
+  }
+
+  // The Alt+Tab bindings touch this file while Tab is held (a repeating bind
+  // in the compositor, no process per repeat). Each touch pushes the commit
+  // timer out, so nothing is chosen until the keys are released.
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/omarchy-monocle-switcher.heartbeat"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: {
+      reload()
+      if (!root.activeSession) return
+      commitTimer.restart()
     }
   }
 
