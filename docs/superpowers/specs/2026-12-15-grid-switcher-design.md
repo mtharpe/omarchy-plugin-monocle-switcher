@@ -111,7 +111,8 @@ card it is today.
 
 - 4-line step: 190 + 12 gap → 9 columns. 9–18 windows is two rows
   (~380px), well inside the 756px budget. 15 windows → 2 rows, no stepping.
-- On a 1366×768 laptop the same 15 windows reaches the 2-line step.
+- On a 1366×768 laptop the same 15 windows still fits at the 4-line step:
+  3 rows × 160 + 24 gap = 504px inside a 537px budget.
 
 ### Removed
 

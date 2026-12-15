@@ -63,14 +63,21 @@ once (no lingering strip), and a stock result dispatches the stock pair as
 usual. So a fast tap is one advance, never a flash left on screen.
 
 **The strip.** One layer-shell surface on the **focused monitor only**,
-overlay layer, transparent background, **input mask limited to the strip**
-(clicks outside pass through to apps), no keyboard focus taken. Horizontally
-centered, near the vertical center. A row of cards, each: app icon (48px) +
-window title wrapped to at most three lines (180px wide, elided past that,
-vertically centered against the icon), selected card highlighted with
-`Commons.Color.accent`;
-style via `Style.space()` / `Style.font.*` / `Commons.Color` so every theme
-and a transparent bar work.
+overlay layer, transparent background, **input mask limited to the cards**
+(clicks outside pass through to apps), no keyboard focus taken. Centered on
+both axes. A grid of cards, each: app icon above a window title wrapped to at
+most four lines (150px of text, centred, elided past that), selected card
+highlighted with `Commons.Color.accent`; style via `Style.space()` /
+`Style.font.*` / `Commons.Color` so every theme and a transparent bar work.
+
+**Grid, never a scroll.** Cards are taller than they are wide (icon above the
+title) and they wrap: columns are as many as the width allows, rows are
+balanced across them (10 cards are 5 + 5) so a short last row stays centred,
+and the block is capped at 70% of the monitor height. A card-size step
+(four title lines, then three, two, one; the icon shrinks 48 → 32 at two
+lines) is chosen by `Switcher.grid` — the first whose rows fit the cap. Past
+the last step the grid clips rather than scrolling. There is no scrolling or
+scroll-following code anywhere.
 
 **Order and selection.** MRU order, tracked live from
 `Quickshell.Hyprland.activeToplevelChanged` and that toplevel's `address`
@@ -107,7 +114,8 @@ letter glyph and their `title`, guarded against null. Floating windows are
 included. Special/minimized workspaces are never gated in (see Gate).
 
 **Card titles.** A card shows the page or app title, wrapped to at most four
-lines, elided past that. Nothing else is shown. Chrome profiles are
+lines, elided past that — fewer lines on a crowded screen, where the grid
+steps down to three, two or one. Nothing else is shown. Chrome profiles are
 deliberately not labelled: Chrome 159 on Linux runs every profile in one
 process, puts no profile in browser window titles (no flag or feature string
 exists for it), no longer supports the extension API that could add a title

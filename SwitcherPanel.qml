@@ -694,8 +694,6 @@ Item {
     return root.focusedScreen
   }
 
-  onSelectedIndexChanged: Qt.callLater(function() { scroller.centerOn(root.selectedIndex) })
-
   PanelWindow {
     id: surface
     screen: root.panelScreen
@@ -708,138 +706,173 @@ Item {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     anchors { top: true; bottom: true; left: true; right: true }
 
-    // Input is limited to the strip; a click anywhere else passes through to
+    // Input is limited to the cards; a click anywhere else passes through to
     // the windows below.
-    mask: Region { item: scroller }
+    mask: Region { item: gridBox }
 
-    Flickable {
-      id: scroller
-      anchors.centerIn: parent
-      width: Math.min(strip.width, surface.width - Style.space(48))
-      height: strip.height
-      contentWidth: strip.width
-      contentHeight: strip.height
-      clip: true
-      interactive: false
-      boundsBehavior: Flickable.StopAtBounds
-      visible: strip.width > 0
+    // The height of one wrapped title line, which sets a card's height for a
+    // step (see steps below).
+    FontMetrics {
+      id: titleMetrics
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+    }
+    readonly property int lineHeight: Math.ceil(titleMetrics.lineSpacing)
+    readonly property int gap: Style.space(12)
 
-      // Keep the selected card on screen when the strip is wider than the
-      // monitor (many windows).
-      function centerOn(index) {
-        var item = strip.children[index]
-        if (!item) return
-        var wanted = item.x + item.width / 2 - width / 2
-        contentX = Math.max(0, Math.min(contentWidth - width, wanted))
+    // The card sizes tried in order, best first: four title lines down to one,
+    // the icon shrinking at the two smallest. Switcher.grid picks the first
+    // whose rows fit the height budget.
+    readonly property var steps: {
+      var pad = Style.space(20)
+      var text = Style.space(150)
+      var built = []
+      var shapes = [{ lines: 4, icon: 48 }, { lines: 3, icon: 48 },
+                    { lines: 2, icon: 32 }, { lines: 1, icon: 32 }]
+      for (var i = 0; i < shapes.length; i++) {
+        var icon = Style.space(shapes[i].icon)
+        built.push({
+          lines: shapes[i].lines,
+          icon: icon,
+          width: text + 2 * pad,
+          height: 2 * pad + icon + Style.space(8) + shapes[i].lines * lineHeight
+        })
       }
+      return built
+    }
+    // Rows are capped at 70% of the screen so the grid stays a strip rather
+    // than a full-screen wall.
+    readonly property var layout: Switcher.grid(root.entries.length, width - Style.space(48),
+                                               Math.floor(height * 0.7), gap, steps)
+    readonly property var size: steps[layout.step]
+    // The widest row, and so the block's width: full rows unless there is only
+    // a partial one.
+    readonly property int perRow: Math.min(layout.columns, root.entries.length)
+    readonly property real gridWidth: perRow * size.width + Math.max(0, perRow - 1) * gap
+    readonly property real gridHeight: layout.rows * size.height +
+      Math.max(0, layout.rows - 1) * gap
 
-      Row {
-        id: strip
-        width: implicitWidth
-        spacing: Style.space(12)
+    Item {
+      id: gridBox
+      anchors.centerIn: parent
+      width: surface.gridWidth
+      height: Math.min(surface.gridHeight, Math.floor(surface.height * 0.7))
+      clip: true
+      visible: root.entries.length > 0
+
+      Column {
+        id: rowsColumn
+        width: surface.gridWidth
+        spacing: surface.gap
 
         Repeater {
-          model: root.entries
+          model: surface.layout.rows
 
-          delegate: Rectangle {
-            id: card
-            required property var modelData
+          delegate: Item {
+            id: rowSlot
             required property int index
 
-            readonly property bool selected: root.selectedIndex === index
-            readonly property string iconUrl: root.iconUrlFor(modelData.appId)
-            readonly property string displayTitle: String(modelData.title || "")
-            readonly property bool iconReady: iconUrl !== "" && icon.status === Image.Ready
-            readonly property string fallbackLetter: {
-              var title = String(modelData.title || "").trim()
-              if (!title) return "?"
-              var point = title.codePointAt(0)
-              return point === undefined ? "?" : String.fromCodePoint(point).toUpperCase()
-            }
-            readonly property color contentColor: selected ? Commons.Color.background : Commons.Color.foreground
-
-            width: cardRow.implicitWidth + Style.space(20)
-            height: cardRow.implicitHeight + Style.space(20)
-            radius: Style.cornerRadius
-            color: selected ? Commons.Color.accent : Commons.Color.background
-            border.width: Style.space(1)
-            border.color: selected ? Commons.Color.accent : Commons.Color.muted
+            width: surface.gridWidth
+            height: surface.size.height
 
             Row {
-              id: cardRow
-              anchors.centerIn: parent
-              spacing: Style.space(10)
+              anchors.horizontalCenter: parent.horizontalCenter
+              spacing: surface.gap
 
-              Item {
-                width: Style.space(48)
-                // Level with the text block beside it.
-                height: textSlot.height
+              Repeater {
+                model: root.entries.slice(rowSlot.index * surface.layout.columns,
+                                          (rowSlot.index + 1) * surface.layout.columns)
 
-                // The letter stands in until the icon has decoded, and stays
-                // when the app has no resolvable icon at all.
-                Rectangle {
-                  anchors.centerIn: parent
-                  width: Style.space(48)
-                  height: Style.space(48)
-                  visible: !card.iconReady
+                delegate: Rectangle {
+                  id: card
+                  required property var modelData
+                  required property int index
+
+                  readonly property int entryIndex: rowSlot.index * surface.layout.columns + index
+                  readonly property bool selected: root.selectedIndex === entryIndex
+                  readonly property string iconUrl: root.iconUrlFor(modelData.appId)
+                  readonly property string displayTitle: String(modelData.title || "")
+                  readonly property bool iconReady: iconUrl !== "" && icon.status === Image.Ready
+                  readonly property string fallbackLetter: {
+                    var title = String(modelData.title || "").trim()
+                    if (!title) return "?"
+                    var point = title.codePointAt(0)
+                    return point === undefined ? "?" : String.fromCodePoint(point).toUpperCase()
+                  }
+                  readonly property color contentColor: selected ? Commons.Color.background : Commons.Color.foreground
+
+                  width: surface.size.width
+                  height: surface.size.height
                   radius: Style.cornerRadius
-                  color: card.selected
-                    ? Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 0.18)
-                    : Qt.rgba(Commons.Color.muted.r, Commons.Color.muted.g, Commons.Color.muted.b, 0.30)
+                  color: selected ? Commons.Color.accent : Commons.Color.background
+                  border.width: Style.space(1)
+                  border.color: selected ? Commons.Color.accent : Commons.Color.muted
 
-                  Text {
+                  Column {
                     anchors.centerIn: parent
-                    textFormat: Text.PlainText
-                    text: card.fallbackLetter
-                    color: card.contentColor
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.heading
-                    font.bold: true
+                    spacing: Style.space(8)
+
+                    // The letter stands in until the icon has decoded, and stays
+                    // when the app has no resolvable icon at all.
+                    Item {
+                      width: surface.size.icon
+                      height: surface.size.icon
+                      anchors.horizontalCenter: parent.horizontalCenter
+
+                      Rectangle {
+                        anchors.centerIn: parent
+                        width: surface.size.icon
+                        height: surface.size.icon
+                        visible: !card.iconReady
+                        radius: Style.cornerRadius
+                        color: card.selected
+                          ? Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 0.18)
+                          : Qt.rgba(Commons.Color.muted.r, Commons.Color.muted.g, Commons.Color.muted.b, 0.30)
+
+                        Text {
+                          anchors.centerIn: parent
+                          textFormat: Text.PlainText
+                          text: card.fallbackLetter
+                          color: card.contentColor
+                          font.family: Style.font.family
+                          font.pixelSize: Style.font.heading
+                          font.bold: true
+                        }
+                      }
+
+                      IconImage {
+                        id: icon
+                        anchors.centerIn: parent
+                        visible: card.iconUrl !== ""
+                        implicitSize: surface.size.icon
+                        asynchronous: true
+                        source: card.iconUrl
+                      }
+                    }
+
+                    // The title, wrapped and centred under the icon, with the
+                    // step's line count.
+                    Text {
+                      textFormat: Text.PlainText
+                      text: card.displayTitle
+                      color: card.contentColor
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.body
+                      width: Style.space(150)
+                      horizontalAlignment: Text.AlignHCenter
+                      wrapMode: Text.Wrap
+                      maximumLineCount: surface.size.lines
+                      elide: Text.ElideRight
+                    }
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.activateCard(card.modelData.address)
                   }
                 }
-
-                IconImage {
-                  id: icon
-                  anchors.centerIn: parent
-                  visible: card.iconUrl !== ""
-                  implicitSize: Style.space(48)
-                  asynchronous: true
-                  source: card.iconUrl
-                }
               }
-
-              // The text block: the page or app title, wrapped.
-              Item {
-                id: textSlot
-                width: Style.space(180)
-                height: Math.max(Style.space(48), textColumn.implicitHeight)
-
-                Column {
-                  id: textColumn
-                  width: parent.width
-                  anchors.verticalCenter: parent.verticalCenter
-
-                  Text {
-                    textFormat: Text.PlainText
-                    text: card.displayTitle
-                    color: card.contentColor
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.body
-                    // Up to four lines, so even long window titles are mostly
-                    // readable; anything past that is elided on the last line.
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 4
-                    elide: Text.ElideRight
-                  }
-                }
-              }
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.activateCard(card.modelData.address)
             }
           }
         }

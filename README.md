@@ -10,6 +10,9 @@ windows need it.
 
 ![Close-up of the strip: folder, terminal, image and terminal cards, the image card selected](docs/screenshots/strip-closeup.png)
 
+The screenshots show the earlier single-row strip; the cards are now taller
+and narrower, in a wrapping grid (see below).
+
 ## What it does
 
 - **Strip on monocle, stock everywhere else.** Pressing Alt+Tab looks at the
@@ -22,6 +25,10 @@ windows need it.
 - **Icons and readable titles.** App icons come from the desktop entry, with
   web apps (Chrome PWAs) matched to their launcher by window class. Titles
   wrap to four lines, so long window names are mostly readable.
+- **Every window on screen, no scrolling.** Cards are taller than wide and
+  wrap into centred rows inside 70% of the screen height; on a crowded screen
+  the title steps down from four lines to one instead of the strip sliding
+  sideways.
 - **Most recent first.** The window you came from leads the strip, and the
   first Tab lands on the next one, so a quick tap-tap is a real toggle.
 - **Focused monitor only.** On a multi-monitor setup the strip appears on the
