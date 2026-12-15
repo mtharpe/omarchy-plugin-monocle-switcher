@@ -22,6 +22,10 @@ windows need it.
 - **Icons and readable titles.** App icons come from the desktop entry, with
   web apps (Chrome PWAs) matched to their launcher by window class. Titles
   wrap to three lines, so long window names are mostly readable.
+- **Chrome profiles, not page names.** When two or more profiles are set up in
+  a Chromium-family browser, its cards show the profile's display name
+  ("Personal", "Work", …) instead of the page or app title, so windows from
+  different accounts are told apart at a glance.
 - **Most recent first.** The window you came from leads the strip, and the
   first Tab lands on the next one, so a quick tap-tap is a real toggle.
 - **Focused monitor only.** On a multi-monitor setup the strip appears on the
@@ -162,6 +166,12 @@ selected on release.
 - **Restart after editing:** when this checkout is symlinked into
   `~/.config/omarchy/plugins/`, the shell's file watcher does not see writes
   through the link — run `omarchy restart shell` to load changes.
+- **Chrome profile names:** profile display names are read from each
+  Chromium-family browser's `Local State` with `jq`. A web app window names
+  its profile directory in its window class, so its card always shows the
+  profile; a plain browser window only does when Chrome itself puts the
+  profile in the window title (Chrome does not do that in every session), and
+  otherwise keeps its page title.
 - **What it is not:** a window arranger, a shallow-focus switcher, or an
   overlay for every workspace. It switches focus only, and only on monocle.
 

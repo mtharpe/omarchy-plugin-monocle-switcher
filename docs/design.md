@@ -106,6 +106,16 @@ XWayland toplevels have no `.wayland` handle, so they are included with a
 letter glyph and their `title`, guarded against null. Floating windows are
 included. Special/minimized workspaces are never gated in (see Gate).
 
+**Card titles.** A card shows the window title, wrapped to at most three
+lines. When the machine has **two or more Chrome profiles**, Chromium-family
+cards show the profile's display name instead ("Personal", "Work", …). A
+Chrome web app names its profile directory in its window class
+(`…-Profile_1` -> "Profile 1"), resolved against the display names in each
+browser's `Local State` (`jq` scan at load); a plain browser window has only
+`google-chrome` as its class, so it shows the profile only when Chrome spells
+it out in the title (`Page - Profile - Google Chrome`), and otherwise keeps
+its page title. With a single profile, titles are left untouched.
+
 ## Architecture
 
 - **One plugin folder**, `~/.config/omarchy/plugins/io.github.mtharpe.monocle-switcher/`,
@@ -222,10 +232,11 @@ stock on non-monocle workspaces.
 
 - No network access, no curl/wget, no package installs from the plugin.
 - No sudo/polkit use; no NOPASSWD anything; no PID files anywhere.
-- Only processes spawned: the `hyprctl` reads and one read-only
-  `bash`/`find` icon-index scan at load — plus the user's keybinding calls
-  `omarchy-shell`, and the binding's `hl.is_key_down` checks (in-compositor,
-  no process). No network, no files written.
+- Only processes spawned: the `hyprctl` reads, one read-only `bash`/`find`
+  icon-index scan and one read-only `jq` scan of the browsers' `Local State`
+  files at load — plus the user's keybinding calls `omarchy-shell`, and the
+  binding's `hl.is_key_down` checks (in-compositor, no process). No network,
+  no files written.
 - Manifest passes `omarchy plugin validate`; no symlinks in the folder.
 
 ## Validation and testing

@@ -131,3 +131,73 @@ function parseIconIndex(text) {
   }
   return out
 }
+
+// ---- Chromium profiles ---------------------------------------------------
+//
+// Chrome-based browsers name a web app's profile directory in the window
+// class: "chrome-messages.google.com__web_conversations-Profile_1" was made
+// under the profile in "Profile 1". A browser window's class is only ever
+// "google-chrome" (or the sibling browsers), so its profile can only come
+// from the window title, which Chrome formats as "Page - Profile - Browser"
+// in the sessions where it names the profile at all.
+
+function isChromeBrowserApp(appId) {
+  var value = String(appId === undefined || appId === null ? "" : appId).toLowerCase()
+  var known = [
+    "google-chrome", "google-chrome-stable", "google-chrome-beta", "google-chrome-unstable",
+    "chromium", "chromium-browser", "brave-browser", "brave",
+    "microsoft-edge", "microsoft-edge-stable", "vivaldi", "vivaldi-stable"
+  ]
+  for (var i = 0; i < known.length; i++) if (value === known[i]) return true
+  return false
+}
+
+// The profile directory named at the end of a Chrome web app class, with the
+// class's underscores turned back into spaces: "Profile_1" -> "Profile 1".
+// Anything that is not a web app class, or does not end in a directory name,
+// gives "".
+function chromeProfileDir(appId) {
+  var id = String(appId === undefined || appId === null ? "" : appId)
+  if (id.indexOf("chrome-") !== 0 && id.indexOf("chromium-") !== 0) return ""
+  var dash = id.lastIndexOf("-")
+  if (dash <= 0 || dash === id.length - 1) return ""
+  var dir = id.slice(dash + 1)
+  if (!/^[A-Za-z0-9_]+$/.test(dir)) return ""
+  return dir.replace(/_/g, " ")
+}
+
+// The display name of a configured profile when a browser window's title
+// spells it out ("Inbox - Work - Google Chrome" -> "Work"), else "".
+function chromeProfileFromTitle(title, profiles) {
+  var value = String(title === undefined || title === null ? "" : title)
+  var suffix = /\s+-\s+(?:Google Chrome|Chromium|Brave|Microsoft Edge|Vivaldi|Opera)$/i
+  if (!suffix.test(value)) return ""
+  var rest = value.replace(suffix, "")
+  var dash = rest.lastIndexOf(" - ")
+  if (dash <= 0) return ""
+  var candidate = rest.slice(dash + 3)
+  if (!candidate) return ""
+  for (var key in profiles) {
+    if (Object.prototype.hasOwnProperty.call(profiles, key) && String(profiles[key]) === candidate)
+      return candidate
+  }
+  return ""
+}
+
+// The text a card shows. With two or more Chrome profiles configured, a
+// Chromium-family window shows its profile's display name instead of its page
+// or app title; a window whose profile cannot be told keeps its title.
+function cardTitle(appId, title, profiles, profileCount) {
+  var card = String(title === undefined || title === null ? "" : title)
+  if (Number(profileCount) < 2) return card
+  var dir = chromeProfileDir(appId)
+  if (dir && profiles && Object.prototype.hasOwnProperty.call(profiles, dir)) {
+    var name = String(profiles[dir] || "")
+    if (name) return name
+  }
+  if (isChromeBrowserApp(appId)) {
+    var fromTitle = chromeProfileFromTitle(card, profiles || {})
+    if (fromTitle) return fromTitle
+  }
+  return card
+}

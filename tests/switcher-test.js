@@ -148,4 +148,45 @@ assert.strictEqual(S.parseIconIndex("0\t/a/apps/dup.png\n0\t/a/apps/dup.svg\n0\t
 assert.strictEqual(S.parseIconIndex("0\t/a/apps/org.telegram.desktop.svg")["org.telegram.desktop"], "/a/apps/org.telegram.desktop.svg")
 assert.deepStrictEqual(Object.keys(S.parseIconIndex("")), [])
 
+// --- Chrome profiles: app-id and title parsing, card text ------------------
+
+var profiles = { Default: "Personal", "Profile 1": "Work", "Profile 2": "disciplechristianmc.com" }
+
+assert.strictEqual(S.chromeProfileDir("chrome-messages.google.com__web_conversations-Profile_1"), "Profile 1")
+assert.strictEqual(S.chromeProfileDir("chrome-app.zoom.us__wc_home-Default"), "Default")
+assert.strictEqual(S.chromeProfileDir("chrome-replit.com__-Default"), "Default")
+assert.strictEqual(S.chromeProfileDir("google-chrome"), "")
+assert.strictEqual(S.chromeProfileDir("chrome-x__y-"), "")
+assert.strictEqual(S.chromeProfileDir("firefox"), "")
+assert.strictEqual(S.chromeProfileDir(null), "")
+
+assert.strictEqual(S.isChromeBrowserApp("google-chrome"), true)
+assert.strictEqual(S.isChromeBrowserApp("Google-Chrome"), true)
+assert.strictEqual(S.isChromeBrowserApp("chromium"), true)
+assert.strictEqual(S.isChromeBrowserApp("brave-browser"), true)
+assert.strictEqual(S.isChromeBrowserApp("chrome-messages.google.com__web_conversations-Profile_1"), false)
+assert.strictEqual(S.isChromeBrowserApp("firefox"), false)
+
+assert.strictEqual(S.chromeProfileFromTitle("Inbox - Work - Google Chrome", profiles), "Work")
+assert.strictEqual(S.chromeProfileFromTitle("Inbox - Personal - Chromium", profiles), "Personal")
+assert.strictEqual(S.chromeProfileFromTitle("Home — Ramp - Google Chrome", profiles), "")
+assert.strictEqual(S.chromeProfileFromTitle("Google Chrome", profiles), "")
+assert.strictEqual(S.chromeProfileFromTitle("Inbox - Work", profiles), "")
+assert.strictEqual(S.chromeProfileFromTitle("Inbox - Unknown - Google Chrome", profiles), "")
+
+// Fewer than two profiles: titles untouched, Chrome or not.
+assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 1), "Home")
+assert.strictEqual(S.cardTitle("google-chrome", "Inbox - Work - Google Chrome", profiles, 0), "Inbox - Work - Google Chrome")
+// Two or more: a web app card shows its profile's name.
+assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "Personal")
+assert.strictEqual(S.cardTitle("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "Work")
+// A browser window only when the title names the profile; otherwise its title.
+assert.strictEqual(S.cardTitle("google-chrome", "Inbox - Work - Google Chrome", profiles, 3), "Work")
+assert.strictEqual(S.cardTitle("google-chrome", "Home — Ramp - Google Chrome", profiles, 3), "Home — Ramp - Google Chrome")
+// A web app under a directory the profile list does not know keeps its title.
+assert.strictEqual(S.cardTitle("chrome-x__y-Profile_9", "Page", profiles, 3), "Page")
+// Non-Chrome windows are never touched.
+assert.strictEqual(S.cardTitle("io.github.mtharpe.Hylki", "Mail", profiles, 3), "Mail")
+assert.strictEqual(S.cardTitle("firefox", "Inbox - Work - Firefox", profiles, 3), "Inbox - Work - Firefox")
+
 console.log("switcher-test: ok")

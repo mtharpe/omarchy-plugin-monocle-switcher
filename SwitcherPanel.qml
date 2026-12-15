@@ -510,6 +510,54 @@ Item {
   readonly property string home: Quickshell.env("HOME")
   readonly property string userIconsPath: (Quickshell.env("XDG_DATA_HOME") || home + "/.local/share") + "/icons/"
 
+  // Chrome profile directories ("Default", "Profile 1") mapped to the display
+  // names set in the browser ("Personal", "Work"), read from each Chromium
+  // family browser's Local State. With two or more profiles, cards show the
+  // profile name instead of page names (see cardTitleFor).
+  property var chromeProfiles: ({})
+
+  readonly property int chromeProfileCount: Object.keys(chromeProfiles).length
+
+  function readChromeProfiles(text) {
+    var profiles = {}
+    var lines = String(text || "").split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i]
+      if (!line) continue
+      var tab = line.indexOf("\t")
+      if (tab <= 0) continue
+      var dir = line.slice(0, tab).trim()
+      var name = line.slice(tab + 1).trim()
+      if (!dir) continue
+      profiles[dir] = name || dir
+    }
+    root.chromeProfiles = profiles
+  }
+
+  // The text a card shows for a window, which is its profile name when the
+  // machine has several Chrome profiles and the window is Chromium-family.
+  function cardTitleFor(appId, title) {
+    return Switcher.cardTitle(appId, title, root.chromeProfiles, root.chromeProfileCount)
+  }
+
+  Process {
+    id: profileScan
+    // "directory<TAB>display name" for every profile of every installed
+    // Chromium family browser. Fixed script; nothing external is interpolated.
+    command: ["bash", "-c",
+      'cfg=${XDG_CONFIG_HOME:-$HOME/.config};' +
+      'for dir in "$cfg/google-chrome" "$cfg/chromium" "$cfg/BraveSoftware/Brave-Browser" "$cfg/microsoft-edge" "$cfg/vivaldi"; do' +
+      '  file="$dir/Local State";' +
+      '  [ -f "$file" ] || continue;' +
+      '  jq -r \'.profile.info_cache // {} | to_entries[] | "\\(.key)\\t\\(.value.name // "")"\' "$file" 2>/dev/null;' +
+      'done'
+    ]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.readChromeProfiles(text)
+    }
+  }
+
   // App and device icons on disk by basename ("zoom" -> ".../apps/zoom.svg").
   // Quickshell.iconPath is an unconstrained themed lookup, and an app name can
   // collide with an action icon: "zoom" is a magnifying glass in breeze, while
@@ -531,7 +579,10 @@ Item {
     root.iconIndex = Switcher.parseIconIndex(text)
   }
 
-  Component.onCompleted: root.refreshIconIndex()
+  Component.onCompleted: {
+    root.refreshIconIndex()
+    profileScan.running = true
+  }
 
   Process {
     id: iconIndexProc
@@ -745,6 +796,7 @@ Item {
 
             readonly property bool selected: root.selectedIndex === index
             readonly property string iconUrl: root.iconUrlFor(modelData.appId)
+            readonly property string displayTitle: root.cardTitleFor(modelData.appId, modelData.title)
             readonly property bool iconReady: iconUrl !== "" && icon.status === Image.Ready
             readonly property string fallbackLetter: {
               var title = String(modelData.title || "").trim()
@@ -803,7 +855,7 @@ Item {
 
               Text {
                 textFormat: Text.PlainText
-                text: String(card.modelData.title || "")
+                text: card.displayTitle
                 color: card.contentColor
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
