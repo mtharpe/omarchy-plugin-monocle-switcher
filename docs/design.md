@@ -123,13 +123,19 @@ included. Special/minimized workspaces are never gated in (see Gate).
   workspace's `tiledLayout`; spawned on the first press of a session and
   answered once per queued press. Presses made while the read is in flight
   replay against it.
-- **Icons:** `Quickshell.Io.DesktopEntries.heuristicLookup(appId)` → entry
-  `.icon`, then `Quickshell.iconPath(name, true)` to a loadable URL (a bare
-  `image://icon/<name>` is not loadable here and draws nothing); a Chrome web
-  app's window class (`chrome-<host>__…`) is matched to a desktop entry by its
-  `startupClass` prefix, as the dock does. The app id itself is tried when no
-  entry claims the window, and the letter glyph shows until the icon has
-  decoded and stays when none resolves. No host `AppLibrary` dependency.
+- **Icons:** candidates are the matching desktop entry's `icon` (a Chrome web
+  app's window class `chrome-<host>__…` is matched to a desktop entry by its
+  `startupClass` prefix, as the dock does), then the app id itself. Each name
+  is resolved against a small **app-context icon index** built once at load
+  (`find` over the XDG icon dirs, `apps/` and `devices/` only, SVG before PNG,
+  `/usr/share/pixmaps` last) and fed to `Util.fileUrl`; a hit wins over
+  `Quickshell.iconPath(name, true)`, whose unconstrained themed lookup can
+  resolve an app name to an action icon ("zoom" is a magnifying glass in
+  breeze while the Zoom logo sits in hicolor's `apps/` directory). User-icon
+  URLs carry `?theme=<icons.revision>` so a theme switch's in-place redraw
+  reloads, as `AppLibrary` does; absolute icon paths from a desktop entry are
+  used directly. The letter glyph shows until the icon has decoded and stays
+  when none resolves. No host `AppLibrary` dependency.
 - **Pure logic** in `Switcher.js` (`.pragma library`): MRU list building,
   step arithmetic with wrap, clamp when windows vanish, gate decision. Unit-
   tested in node, following the pattern of
@@ -208,8 +214,9 @@ stock on non-monocle workspaces.
 
 - No network access, no curl/wget, no package installs from the plugin.
 - No sudo/polkit use; no NOPASSWD anything; no PID files anywhere.
-- Only processes spawned: `hyprctl -j activewindow` / `hyprctl -j workspaces`
-  (read-only) — plus the user's keybinding calls `omarchy-shell`.
+- Only processes spawned: the `hyprctl` reads and one read-only
+  `bash`/`find` icon-index scan at load — plus the user's keybinding calls
+  `omarchy-shell`. No network, no writes.
 - Manifest passes `omarchy plugin validate`; no symlinks in the folder.
 
 ## Validation and testing
@@ -260,6 +267,11 @@ Manual checklist:
   through the link, and `omarchy-shell shell reloadPlugins` was observed to
   leave the old panel instance answering. `omarchy restart shell` loads the
   fresh code reliably.
+- `Quickshell.iconPath("zoom", true)` answers `image://icon/zoom`, the theme's
+  magnifying-glass **action** icon, although the Zoom logo exists in
+  hicolor's `apps/` directory; Omarchy's `AppLibrary.iconSource` carries a
+  comment about this exact collision. An app-context index has to win over
+  the unconstrained themed lookup for such names.
 - An interim override in `~/.config/hypr/bindings.lua` (passing `tiled = true`
   only on monocle) bridged the gap until the plugin's bindings replaced stock
   Alt+Tab.

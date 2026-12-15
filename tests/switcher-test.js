@@ -116,4 +116,36 @@ var remembered = S.remember(inMru2, "a", 10)
 assert.deepStrictEqual(inMru2, ["b", "a"])
 assert.notStrictEqual(remembered, inMru2)
 
+// --- iconCandidates: entry icon first, then the app id, no duplicates ------
+
+assert.deepStrictEqual(list(S.iconCandidates("zoom", "app.id")), ["zoom", "app.id"])
+assert.deepStrictEqual(list(S.iconCandidates("app.id", "app.id")), ["app.id"])
+assert.deepStrictEqual(list(S.iconCandidates("", "app.id")), ["app.id"])
+assert.deepStrictEqual(list(S.iconCandidates(null, "")), [])
+assert.deepStrictEqual(list(S.iconCandidates("  zoom  ", " app ")), ["zoom", "app"])
+assert.deepStrictEqual(list(S.iconCandidates("/abs/icons/zoom.svg", "app")), ["/abs/icons/zoom.svg", "app"])
+
+// --- parseIconIndex: earliest dir wins, svg beats png within a dir --------
+
+var idx = S.parseIconIndex([
+  "0\t/home/u/icons/hicolor/scalable/apps/zoom.svg",
+  "0\t/home/u/icons/hicolor/256x256/apps/zoom.png",
+  "1\t/usr/share/icons/hicolor/256x256/apps/zoom.png",
+  "1\t/usr/share/icons/hicolor/scalable/apps/other.svg",
+  "2\t/usr/share/pixmaps/pix.png",
+  "garbage",
+  "3\t/usr/share/icons/hicolor/apps/noext"
+].join("\n"))
+assert.strictEqual(idx.zoom, "/home/u/icons/hicolor/scalable/apps/zoom.svg")
+assert.strictEqual(idx.other, "/usr/share/icons/hicolor/scalable/apps/other.svg")
+assert.strictEqual(idx.pix, "/usr/share/pixmaps/pix.png")
+assert.strictEqual(idx.noext, undefined)
+// A png in an earlier directory beats an svg in a later one.
+assert.strictEqual(S.parseIconIndex("0\t/a/apps/zoom.png\n1\t/b/apps/zoom.svg").zoom, "/a/apps/zoom.png")
+// Same directory, same kind: the first one seen is kept.
+assert.strictEqual(S.parseIconIndex("0\t/a/apps/dup.png\n0\t/a/apps/dup.svg\n0\t/b/apps/dup.png").dup, "/a/apps/dup.svg")
+// Names keep their dots; empty input is an empty index.
+assert.strictEqual(S.parseIconIndex("0\t/a/apps/org.telegram.desktop.svg")["org.telegram.desktop"], "/a/apps/org.telegram.desktop.svg")
+assert.deepStrictEqual(Object.keys(S.parseIconIndex("")), [])
+
 console.log("switcher-test: ok")

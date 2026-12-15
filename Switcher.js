@@ -84,3 +84,50 @@ function remember(mru, address, cap) {
   }
   return out.slice(0, cap)
 }
+
+// Icon names to try for a window, in order: the desktop entry's icon, then
+// the app id itself. Empty values are dropped and a duplicate is not repeated.
+function iconCandidates(entryIcon, appId) {
+  var icon = String(entryIcon === undefined || entryIcon === null ? "" : entryIcon).trim()
+  var id = String(appId === undefined || appId === null ? "" : appId).trim()
+  var out = []
+  if (icon) out.push(icon)
+  if (id && id !== icon) out.push(id)
+  return out
+}
+
+// Build the icon-name index from the scan's "<rank>\t<path>" lines. The scan
+// prints the XDG icon directories in precedence order and /usr/share/pixmaps
+// last, one rank per directory. The earliest directory wins; within a rank an
+// SVG beats a PNG; otherwise the first line seen is kept. Extensionless files
+// are not icons and are skipped.
+function parseIconIndex(text) {
+  var best = {}
+  var lines = String(text === undefined || text === null ? "" : text).split("\n")
+  var i, line, tab, rank, path, slash, file, dot, name, svg, current
+  for (i = 0; i < lines.length; i++) {
+    line = lines[i]
+    if (!line) continue
+    tab = line.indexOf("\t")
+    if (tab <= 0) continue
+    rank = Number(line.slice(0, tab))
+    path = line.slice(tab + 1)
+    if (!isFinite(rank) || rank < 0 || path.charAt(0) !== "/") continue
+    slash = path.lastIndexOf("/")
+    file = path.slice(slash + 1)
+    dot = file.lastIndexOf(".")
+    if (dot <= 0) continue
+    name = file.slice(0, dot)
+    if (!name) continue
+    svg = /\.svg$/i.test(path)
+    current = best[name]
+    if (!current || rank < current.rank || (rank === current.rank && svg && !current.svg)) {
+      best[name] = { rank: rank, svg: svg, path: path }
+    }
+  }
+  var out = {}
+  for (var key in best) {
+    if (Object.prototype.hasOwnProperty.call(best, key)) out[key] = best[key].path
+  }
+  return out
+}

@@ -109,6 +109,10 @@ non-monocle workspaces.
   `alter_zorder({ mode = "top" })`, which works on monocle.
 - The non-monocle fallback uses the plain stock dispatchers, which are correct
   on dwindle and leave stock behavior unchanged.
+- App icons are resolved against an index of app/device icons on disk before
+  the theme's generic lookup. A desktop entry naming a generic icon (Zoom's
+  web app uses `Icon=zoom`, which breeze renders as a magnifying glass) still
+  shows the real app logo, taken from hicolor's `apps/` directory.
 - The switcher changes focus only. It does not arrange, move, resize or group
   windows.
 

@@ -477,6 +477,80 @@ Item {
 
   // ---- icons --------------------------------------------------------------
 
+  readonly property string home: Quickshell.env("HOME")
+  readonly property string userIconsPath: (Quickshell.env("XDG_DATA_HOME") || home + "/.local/share") + "/icons/"
+
+  // App and device icons on disk by basename ("zoom" -> ".../apps/zoom.svg").
+  // Quickshell.iconPath is an unconstrained themed lookup, and an app name can
+  // collide with an action icon: "zoom" is a magnifying glass in breeze, while
+  // the real logo sits in hicolor's apps directory. An icon found in this
+  // index wins, so the theme's action icon never stands in for an app.
+  property var iconIndex: ({})
+  property bool iconScanQueued: false
+  // Bumped when Omarchy redraws its web-app icons in place on a theme switch,
+  // so their URLs reload instead of showing the previous theme's image.
+  property int iconRevision: 0
+  property bool iconRevisionSeen: false
+
+  function refreshIconIndex() {
+    if (iconIndexProc.running) root.iconScanQueued = true
+    else iconIndexProc.running = true
+  }
+
+  function readIconIndex(text) {
+    root.iconIndex = Switcher.parseIconIndex(text)
+  }
+
+  Component.onCompleted: root.refreshIconIndex()
+
+  Process {
+    id: iconIndexProc
+    // One "<rank>\t<path>" line per app/device icon, XDG icon directories in
+    // precedence order and /usr/share/pixmaps last. Deduplicated in QML. The
+    // script names no external value, so nothing untrusted reaches the shell.
+    command: ["bash", "-c",
+      'dirs=("$HOME/.icons" "${XDG_DATA_HOME:-$HOME/.local/share}/icons");' +
+      'IFS=":" read -ra xdg <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}";' +
+      'for d in "${xdg[@]}"; do [[ -n $d ]] && dirs+=("$d/icons"); done;' +
+      'rank=0;' +
+      'for base in "${dirs[@]}"; do' +
+      '  if [[ -d $base ]]; then' +
+      '    find "$base" \\( -path "*/apps/*" -o -path "*/devices/*" \\) \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null | sed "s/^/$rank\t/";' +
+      '  fi;' +
+      '  rank=$((rank + 1));' +
+      'done;' +
+      'find /usr/share/pixmaps -maxdepth 1 \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null | sed "s/^/$rank\t/"'
+    ]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.readIconIndex(text)
+    }
+    onRunningChanged: {
+      if (running || !root.iconScanQueued) return
+      root.iconScanQueued = false
+      root.refreshIconIndex()
+    }
+  }
+
+  FileView {
+    path: root.home + "/.local/state/omarchy/current/icons.revision"
+    watchChanges: true
+    preload: true
+    printErrors: false
+    onFileChanged: reload()
+    // The first read is the starting point, not a change.
+    onLoadFailed: root.iconRevisionSeen = true
+    onLoaded: {
+      if (!root.iconRevisionSeen) {
+        root.iconRevisionSeen = true
+        return
+      }
+      // App icons are redrawn in place, and new links may have appeared.
+      root.iconRevision++
+      root.refreshIconIndex()
+    }
+  }
+
   function sanitizeIconName(name) {
     var value = String(name || "")
     return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) ? value : ""
@@ -497,26 +571,57 @@ Item {
     return ""
   }
 
-  // A loadable icon URL for the window's app, or "" for the letter fallback.
-  // Quickshell.iconPath returns "" for a name missing from the theme (a bare
-  // image://icon/ URL would draw a checkerboard); the app id itself is tried
-  // when no desktop entry claims the window.
-  function iconUrlFor(appId) {
+  // A file URL for an icon on disk; user icons carry the icons revision so a
+  // theme switch's redrawn SVG reloads instead of staying cached.
+  function fileIconUrl(path) {
+    var value = String(path || "")
+    if (!value) return ""
+    var url = Util.fileUrl(value)
+    if (!url) return ""
+    if (value.indexOf(root.userIconsPath) === 0) url += "?theme=" + root.iconRevision
+    return url
+  }
+
+  // The icon names to try for a window, in order: the matching desktop
+  // entry's icon, then the app id itself.
+  function iconCandidatesFor(appId) {
     var id = String(appId || "")
-    var names = []
+    var entryIcon = ""
     if (id) {
       var entry = DesktopEntries.heuristicLookup(id)
       if (!entry) {
         var webId = root.webAppEntryId(id)
         entry = webId ? DesktopEntries.byId(webId) : null
       }
-      if (entry) names.push(String(entry.icon || ""))
-      names.push(id)
+      if (entry) entryIcon = String(entry.icon || "")
     }
+    return Switcher.iconCandidates(entryIcon, id)
+  }
+
+  // A loadable icon URL for the window's app, or "" for the letter fallback.
+  // The app-context index is asked before the themed lookup, so a name like
+  // "zoom" resolves to the app logo rather than the theme's magnifying-glass
+  // action icon. Absolute paths from a desktop entry are used directly, and
+  // Quickshell.iconPath returns "" for a name missing from the theme (a bare
+  // image://icon/ URL would draw a checkerboard).
+  function iconUrlFor(appId) {
+    var names = root.iconCandidatesFor(appId)
     for (var i = 0; i < names.length; i++) {
-      var name = root.sanitizeIconName(names[i])
+      var name = String(names[i] || "")
       if (!name) continue
-      var url = Quickshell.iconPath(name, true)
+      if (name.indexOf("file://") === 0 || name.indexOf("image://") === 0) return name
+      if (name.charAt(0) === "/") {
+        var direct = root.fileIconUrl(name)
+        if (direct) return direct
+        continue
+      }
+      if (Object.prototype.hasOwnProperty.call(root.iconIndex, name)) {
+        var indexed = root.fileIconUrl(root.iconIndex[name])
+        if (indexed) return indexed
+      }
+      var themed = root.sanitizeIconName(name)
+      if (!themed) continue
+      var url = Quickshell.iconPath(themed, true)
       if (url) return String(url)
     }
     return ""
