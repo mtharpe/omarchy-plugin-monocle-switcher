@@ -1,6 +1,6 @@
 .pragma library
 
-// Pure ordering, stepping and gate logic for the monocle switcher.
+// Pure ordering, stepping, grid shape and gate logic for the monocle switcher.
 //
 // No QML imports and no state: every function takes its inputs and returns a
 // value, so node can unit-test this file directly (tests/switcher-test.js).
@@ -61,6 +61,53 @@ function clamp(current, length) {
   var c = Number(current)
   if (c >= 0 && c < n) return c
   return 0
+}
+
+// The card-size step and the grid shape for count cards, so the strip never
+// scrolls. sizes lists every step a card may take, best first ({width,
+// height} each). The first step whose rows fit availableHeight wins; the last
+// step is used even if it does not, and the caller clips. Columns are then
+// balanced across the rows (10 cards are 5 + 5, not 9 + 1) so the short last
+// row stays centred. No cards, no grid.
+function grid(count, availableWidth, availableHeight, gap, sizes) {
+  var n = Number(count)
+  var out = { step: 0, columns: 0, rows: 0 }
+  if (!isFinite(n) || n < 1) return out
+  n = Math.floor(n)
+  var steps = (sizes && typeof sizes.length === "number") ? sizes : []
+  if (steps.length === 0) return out
+
+  var g = Number(gap)
+  if (!isFinite(g) || g < 0) g = 0
+  var width = Number(availableWidth)
+  if (!isFinite(width)) width = 0
+  var height = Number(availableHeight)
+  if (!isFinite(height)) height = 0
+
+  var last = steps.length - 1
+  for (var i = 0; i <= last; i++) {
+    var size = steps[i] || {}
+    var cardWidth = Number(size.width)
+    var cardHeight = Number(size.height)
+    if (!isFinite(cardWidth) || cardWidth < 0) cardWidth = 0
+    if (!isFinite(cardHeight) || cardHeight < 0) cardHeight = 0
+
+    var maxColumns = Math.floor((width + g) / (cardWidth + g))
+    if (!isFinite(maxColumns)) maxColumns = 0
+    if (maxColumns < 1) maxColumns = 1
+    if (maxColumns > n) maxColumns = n
+
+    var rows = Math.ceil(n / maxColumns)
+    var columns = Math.ceil(n / rows)
+    var used = rows * cardHeight + (rows - 1) * g
+    if (used <= height || i === last) {
+      out.step = i
+      out.columns = columns
+      out.rows = rows
+      return out
+    }
+  }
+  return out
 }
 
 // A new mru list with address at the front, existing duplicates removed and

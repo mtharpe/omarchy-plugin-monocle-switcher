@@ -1,4 +1,4 @@
-// Switcher.js — gate, order, step, clamp, remember. Run by node:
+// Switcher.js — gate, order, step, clamp, grid, remember. Run by node:
 //   node tests/switcher-test.js
 //
 // Loads Switcher.js into a vm context the way the plugin loads it, with the
@@ -147,5 +147,36 @@ assert.strictEqual(S.parseIconIndex("0\t/a/apps/dup.png\n0\t/a/apps/dup.svg\n0\t
 // Names keep their dots; empty input is an empty index.
 assert.strictEqual(S.parseIconIndex("0\t/a/apps/org.telegram.desktop.svg")["org.telegram.desktop"], "/a/apps/org.telegram.desktop.svg")
 assert.deepStrictEqual(Object.keys(S.parseIconIndex("")), [])
+
+// --- grid: card-size step and balanced rows, never scrolling ---------------
+
+const SIZES = [
+  { width: 190, height: 160 }, { width: 190, height: 144 },
+  { width: 190, height: 112 }, { width: 190, height: 96 }
+]
+function g(count, w, h) {
+  const r = S.grid(count, w, h, 12, SIZES)
+  return { step: r.step, columns: r.columns, rows: r.rows }
+}
+
+// Everything fits in one row at the first step.
+assert.deepStrictEqual(g(3, 1872, 756), { step: 0, columns: 3, rows: 1 })
+// Exact column boundary: 9 cards need 9*190 + 8*12 = 1806.
+assert.deepStrictEqual(g(9, 1806, 756), { step: 0, columns: 9, rows: 1 })
+assert.deepStrictEqual(g(9, 1805, 756), { step: 0, columns: 5, rows: 2 })
+// The real case: 15 windows on 1920x1080 → two balanced rows, first step.
+assert.deepStrictEqual(g(15, 1872, 756), { step: 0, columns: 8, rows: 2 })
+// Balanced: 10 windows is 5 + 5, not 9 + 1.
+assert.deepStrictEqual(g(10, 1872, 756), { step: 0, columns: 5, rows: 2 })
+// A short screen steps down until the rows fit: 3 rows of 112 + 2 gaps = 360.
+assert.deepStrictEqual(g(15, 1318, 400), { step: 2, columns: 5, rows: 3 })
+// An absurd count falls to the last step and reports its true size (clipped by QML).
+assert.deepStrictEqual(g(200, 1872, 756), { step: 3, columns: 9, rows: 23 })
+// Narrower than one card: one column.
+assert.deepStrictEqual(g(3, 100, 2000), { step: 0, columns: 1, rows: 3 })
+// Degenerate counts.
+assert.deepStrictEqual(g(1, 1872, 756), { step: 0, columns: 1, rows: 1 })
+assert.deepStrictEqual(g(0, 1872, 756), { step: 0, columns: 0, rows: 0 })
+assert.deepStrictEqual(g(NaN, 1872, 756), { step: 0, columns: 0, rows: 0 })
 
 console.log("switcher-test: ok")
