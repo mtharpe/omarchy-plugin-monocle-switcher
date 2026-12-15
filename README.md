@@ -8,10 +8,7 @@ windows need it.
 
 ![The switcher open over a monocle workspace](docs/screenshots/strip-hero.png)
 
-![Close-up of the strip: folder, terminal, image and terminal cards, the image card selected](docs/screenshots/strip-closeup.png)
-
-The screenshots show the earlier single-row strip; the cards are now taller
-and narrower, in a wrapping grid (see below).
+![Close-up of the grid: image, terminal, system and file-manager cards, the image card selected](docs/screenshots/strip-closeup.png)
 
 ## What it does
 
