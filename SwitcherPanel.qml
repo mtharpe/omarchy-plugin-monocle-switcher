@@ -88,6 +88,27 @@ Item {
     root.requestGate(delta)
   }
 
+  // The bindings' idle poll, sent once the switcher keys are up: commit an
+  // open session, and never arm the orphan window. If the gate read for this
+  // press is still in flight, commit the moment that session opens.
+  property bool idleCommitPending: false
+  function commitIdle() {
+    if (root.activeSession) {
+      root.commit()
+      return
+    }
+    if (!root.gateInFlight) return
+    root.idleCommitPending = true
+    idleCommitExpiry.restart()
+  }
+
+  Timer {
+    id: idleCommitExpiry
+    interval: 1500
+    repeat: false
+    onTriggered: root.idleCommitPending = false
+  }
+
   // Focus and raise the highlighted window, then hide. A release with no
   // session is a no-op, so a stray commit never moves focus — unless its own
   // press is still being read, or has not arrived yet.
@@ -285,6 +306,12 @@ Item {
     root.selectedAddress = selected >= 0 ? String(ordered[selected].address || "") : ""
     root.activeSession = true
     commitTimer.restart()
+    // The keys were already up while this press was still resolving.
+    if (root.idleCommitPending) {
+      root.idleCommitPending = false
+      idleCommitExpiry.stop()
+      root.commit()
+    }
   }
 
   // Rebuild against the live toplevels, keep the selection on its address, and
@@ -309,6 +336,8 @@ Item {
   function endSession() {
     root.activeSession = false
     commitTimer.stop()
+    idleCommitExpiry.stop()
+    root.idleCommitPending = false
     root.lastSessionEnd = Date.now()
     // A session screen only exists while the session does.
     root.sessionScreen = null
@@ -332,14 +361,14 @@ Item {
     root.commit()
   }
 
-  // Commits what is selected once the keys are let go. A step restarts it, and
-  // so does the compositor's heartbeat while Alt+Tab is held (below), so a held
-  // key never commits; releasing Alt commits at once through its own binding,
-  // and otherwise the selection commits 600 ms after the last step or
-  // heartbeat — the "stop on a card" behavior.
+  // Safety net only: the bindings decide when to commit (once the keys are up)
+  // and call commit()/commitIdle(); this timer just keeps a session from being
+  // stranded on screen if that call never arrives (a config reload mid-hold,
+  // for instance). It is long enough not to fire while a user pauses on a
+  // card with the keys held.
   Timer {
     id: commitTimer
-    interval: 600
+    interval: 10000
     repeat: false
     onTriggered: {
       if (!root.activeSession) return
@@ -347,20 +376,6 @@ Item {
       var current = root.focusedGateWorkspace()
       if (current.special || current.id !== root.workspaceId) root.endSession()
       else root.commit()
-    }
-  }
-
-  // The Alt+Tab bindings touch this file while Tab is held (a repeating bind
-  // in the compositor, no process per repeat). Each touch pushes the commit
-  // timer out, so nothing is chosen until the keys are released.
-  FileView {
-    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/omarchy-monocle-switcher.heartbeat"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: {
-      reload()
-      if (!root.activeSession) return
-      commitTimer.restart()
     }
   }
 

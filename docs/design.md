@@ -27,11 +27,11 @@ ignore_mods = true, non_consuming = true` — a modifier's mask changes between
 press and release, so the keysym is matched with `ignore_mods`, the same form
 Omarchy's dictation binds use — and they never take Alt from apps. (Bind them
 through `o.bind`, which is what carries a description; `hl.bind(keys,
-dispatcher, options)` takes no description argument.) Two repeating "hold"
-binds on the same Tab chords touch a heartbeat file while Tab stays down; the
-plugin's commit timer restarts on each touch, so holding the keys never
-commits, and the selection commits once they are let go. If the config reloads
-mid-hold the flag is lost; the timer's fallback closes the session.
+dispatcher, options)` takes no description argument.) While the keys stay
+down, a repeating 250 ms timer asks `hl.is_key_down("Tab"/"Alt_L"/"Alt_R")`
+and keeps waiting; nothing is chosen until all three are up. If the config
+reloads mid-hold the flag is lost; the plugin's 10 s safety timer closes the
+session.
 
 **Gate.** On every `step`, the **focused window's workspace** decides (not
 `activeworkspace`), so an open special workspace — the quake console over a
@@ -77,15 +77,14 @@ in Quickshell 0.3.2). New session: selected = the focused window if it is in
 the list, else the first (or last, for a reverse step); `step` moves with
 wrap.
 
-**Commit.** Nothing is chosen while the keys are held. The two press binds
-each touch a heartbeat file (`$XDG_RUNTIME_DIR/omarchy-monocle-switcher.heartbeat`,
-in-compositor `io.open`, no process) and two repeating "hold" binds on the
-same Tab chords keep touching it while Tab stays down; the plugin watches the
-file and restarts a 600 ms timer on every touch, and on every step. So a held
-key never commits, and the selection commits when the keys are let go: at once
-when the Alt release reaches the plugin, else 600 ms after the last heartbeat
-or step. Either path dispatches
-`hl.dsp.focus({ window = "address:0x…" })` then
+**Commit.** Nothing is chosen while the keys are held. Each `step` enables a
+repeating 250 ms timer in the binding; on every tick it asks Hyprland
+(`hl.is_key_down`) whether Tab or either Alt is still down, and while one is
+it just waits. When all are up it calls the plugin's `commitIdle` — commit an
+open session, or, if the gate read for that press is still in flight, commit
+the moment the session opens — and disables itself. The Alt release bind,
+when it fires, commits at once without waiting for a tick. Either path
+dispatches `hl.dsp.focus({ window = "address:0x…" })` then
 `hl.dsp.window.alter_zorder({ mode = "top", … })`, and hides. `commit()` is a
 no-op when no session is open, so a stray release can't move focus; a release
 that arrives within 1.5 s of a session that already committed is ignored
@@ -94,9 +93,9 @@ rather than remembered as an orphan for the next press.
 **Nothing to cancel in v1.** Letting go commits. An Escape-cancel binding is a
 documented optional extra, not shipped by default.
 
-**Safety.** The heartbeat plus timer are also the safety net: a session cannot
-be left on screen with no commit behind it, and the timer fires only while a
-session is open after checking that the focused workspace is still the
+**Safety.** The plugin keeps a 10 s timer over an open session: if the
+bindings' commit never arrives (a config reload mid-hold, say), the selection
+is committed then — after checking that the focused workspace is still the
 session's, so it never steals focus back to a workspace the user left.
 
 **What counts as a window.** Toplevels whose `workspace.id` equals the gated
@@ -184,8 +183,8 @@ o.bind("ALT + Alt_R", "Window switcher commit", switcher_commit, alt_release)
 
 `o.bind_hold` is not used: its release half fires on Tab, which would commit
 on every tap and make cycling impossible. The release binds above fire on Alt
-instead; the plugin's own 600 ms stop commit is what selects a paused
-selection when a release never arrives.
+instead; the repeating key-state timer is what selects a paused selection when
+a release never arrives.
 
 No `repeating` by default → one window per tap, identical tap behavior to
 stock on non-monocle workspaces.
@@ -197,8 +196,9 @@ stock on non-monocle workspaces.
   another monitor mid-session, commit still targets the stored address.
 - Hover highlights a card for the pointer only; clicking commits that card.
   Keyboard selection is unchanged by hover.
-- 600 ms commit fallback after the last step or held-key heartbeat; the Alt
-  release commits at once; no Escape binding shipped (documented optional).
+- Commit when the keys are up: a repeating key-state poll commits once Tab and
+  both Alts are released; the Alt release commits at once; the plugin keeps a
+  10 s safety timer. No Escape binding shipped (documented optional).
 - Dialogs excluded from the list; floating windows included; minimized
   special workspaces excluded.
 - Strip draws with `Surface`-style tokens from `Commons` (no direct host bar
@@ -222,9 +222,8 @@ stock on non-monocle workspaces.
 - No sudo/polkit use; no NOPASSWD anything; no PID files anywhere.
 - Only processes spawned: the `hyprctl` reads and one read-only
   `bash`/`find` icon-index scan at load — plus the user's keybinding calls
-  `omarchy-shell`. No network, no writes outside
-  `$XDG_RUNTIME_DIR/omarchy-monocle-switcher.heartbeat` (written by the
-  user's bindings, read by the plugin).
+  `omarchy-shell`, and the binding's `hl.is_key_down` checks (in-compositor,
+  no process). No network, no files written.
 - Manifest passes `omarchy plugin validate`; no symlinks in the folder.
 
 ## Validation and testing
@@ -243,8 +242,8 @@ Manual checklist:
 3. Click a card → that window focused, strip hides.
 4. Dwindle/dwindle-like workspace: Alt+Tab = stock next-and-raise; no strip.
 5. Monocle with one window: nothing happens.
-6. Hold Alt+Tab still: nothing commits while Tab is down (the repeating hold
-   binds keep the heartbeat going); let go and the highlighted window gets
+6. Hold Alt+Tab still: nothing commits while Tab or Alt is down (the binding's
+   key-state timer keeps waiting); let go and the highlighted window gets
    focus.
 7. Two monitors: strip appears on the focused one.
 8. Theme switch and transparent bar: strip remains legible.
@@ -281,6 +280,11 @@ Manual checklist:
   hicolor's `apps/` directory; Omarchy's `AppLibrary.iconSource` carries a
   comment about this exact collision. An app-context index has to win over
   the unconstrained themed lookup for such names.
+- Two press binds on the same chord do **not** both run: a second repeating
+  "hold" bind on the Tab chord never fired, so the first heartbeat design was
+  dead on arrival. Hyprland's Lua API offers `hl.is_key_down(keysym)` and
+  `hl.timer`, and polling the key state from a repeating timer is the
+  reliable way to know whether the switcher keys are still held.
 - An interim override in `~/.config/hypr/bindings.lua` (passing `tiled = true`
   only on monocle) bridged the gap until the plugin's bindings replaced stock
   Alt+Tab.

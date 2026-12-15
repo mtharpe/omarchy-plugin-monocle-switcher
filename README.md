@@ -3,9 +3,9 @@
 An [Omarchy](https://omarchy.org/) shell plugin. On workspaces whose layout is
 `monocle` (windows stacked full-screen on top of each other), `Alt+Tab` shows
 a small centered strip of app icons and window titles, like GNOME's window
-switcher: cycle with Tab, click a card to switch, and stopping on a card
-selects it (about 600 ms after your last Tab, or when you release Alt). On
-every other workspace the same keys dispatch Omarchy's stock
+switcher: cycle with Tab, click a card to switch, and the highlighted window
+is chosen only once you let the keys go — nothing commits while Tab or Alt is
+still held. On every other workspace the same keys dispatch Omarchy's stock
 next-and-raise behavior and no strip appears.
 
 The plugin is a single panel loaded in-process by the Omarchy shell. It does
@@ -39,38 +39,47 @@ Add to `~/.config/hypr/bindings.lua`:
 
 ```lua
 -- o.rebind removes Omarchy's two stock Alt+Tab binds; on non-monocle
--- workspaces the plugin dispatches the stock pair itself.
+-- workspaces the plugin dispatches the stock pair itself. The selection is
+-- committed only once the keys are up: a repeating timer started by each step
+-- asks Hyprland whether Tab or either Alt is still down, and commits when it
+-- is not.
 local switcher_held = false
-local switcher_heartbeat_path = (os.getenv("XDG_RUNTIME_DIR") or "/tmp")
-  .. "/omarchy-monocle-switcher.heartbeat"
-local function switcher_heartbeat()
-  local file = io.open(switcher_heartbeat_path, "w")
-  if file then
-    file:write("1")
-    file:close()
-  end
+local switcher_idle = nil
+
+function switcher_keys_down()
+  return hl.is_key_down("Tab") or hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R")
 end
-local function switcher_step(dir)
+
+function switcher_idle_tick()
+  if not switcher_held then
+    if switcher_idle then switcher_idle:set_enabled(false) end
+    return
+  end
+  if switcher_keys_down() then return end
+  switcher_held = false
+  if switcher_idle then switcher_idle:set_enabled(false) end
+  hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher commitIdle 0")
+end
+
+function switcher_step(dir)
   switcher_held = true
-  switcher_heartbeat()
+  if switcher_idle then
+    switcher_idle:set_enabled(true)
+  else
+    switcher_idle = hl.timer(switcher_idle_tick, { timeout = 250, type = "repeat" })
+  end
   hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher step " .. dir)
 end
-local function switcher_commit()
+
+function switcher_commit()
   if not switcher_held then return end
   switcher_held = false
+  if switcher_idle then switcher_idle:set_enabled(false) end
   hl.exec_cmd("omarchy-shell -q shell call io.github.mtharpe.monocle-switcher commit 0")
 end
 
 o.rebind("ALT + TAB", "Window switcher", function() switcher_step(1) end)
 o.rebind("ALT + SHIFT + TAB", "Window switcher (reverse)", function() switcher_step(-1) end)
-
--- While Tab is held these repeating binds touch the heartbeat file; the
--- plugin restarts its commit timer on every touch, so holding the keys never
--- commits. The touches stop when Tab is let go.
-switcher_heartbeat()
-local heartbeat = { repeating = true, transparent = true, non_consuming = true }
-o.bind("ALT + TAB", "Window switcher hold", function() switcher_heartbeat() end, heartbeat)
-o.bind("ALT + SHIFT + TAB", "Window switcher hold (reverse)", function() switcher_heartbeat() end, heartbeat)
 
 -- A modifier's mask changes between press and release, so match the keysym
 -- with ignore_mods (the form Omarchy's dictation binds use), transparent and
@@ -84,9 +93,10 @@ o.bind("ALT + Alt_R", "Window switcher commit", switcher_commit, alt_release)
 dispatchers to Alt+Tab, and leaving them in place would cycle twice per press.
 The release half is bound on the **Alt** keys, not Tab, so the strip survives
 between Tab taps and Alt release commits — `o.bind_hold` cannot express that
-(its release fires on Tab). The two "hold" binds share the Tab chords: apart
-from the heartbeat they do nothing, and they exist only so a key that is still
-being held keeps the session open.
+(its release fires on Tab). The repeating timer is what makes holding the keys
+harmless: while Tab or Alt is down it keeps waiting, so nothing is chosen until
+they are let go; the Alt release, when it fires, just commits without waiting
+for the next tick.
 
 Each tap advances one window — the same one-window-per-tap behavior as stock
 Alt+Tab. For hold-to-cycle, pass `{ repeating = true }` to the two `o.rebind`
@@ -108,10 +118,9 @@ non-monocle workspaces.
   `alter_zorder({ mode = "bottom" })` then `cycle_next({ next = false })` for
   previous — and never shows the strip.
 - **Letting go commits.** Nothing is chosen while the keys are held: the
-  heartbeat binds keep the session alive for as long as Tab is down, and
-  releasing Alt commits at once. When the key-up event does not reach the
-  plugin, the highlighted window is committed about 600 ms after the last
-  step or heartbeat instead. A release with no session open does nothing.
+  bindings poll Hyprland for whether Tab or either Alt is still down, and the
+  highlighted window is committed once they are all up (at once when the Alt
+  release bind fires). A release with no session open does nothing.
 - **Click.** Clicking a card commits that window. Clicks outside the strip
   pass through to the application below; the strip takes no keyboard focus.
 
