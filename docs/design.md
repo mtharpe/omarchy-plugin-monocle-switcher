@@ -106,15 +106,18 @@ XWayland toplevels have no `.wayland` handle, so they are included with a
 letter glyph and their `title`, guarded against null. Floating windows are
 included. Special/minimized workspaces are never gated in (see Gate).
 
-**Card titles.** A card shows the window title, wrapped to at most three
-lines. When the machine has **two or more Chrome profiles**, Chromium-family
-cards show the profile's display name instead ("Personal", "Work", …). A
-Chrome web app names its profile directory in its window class
+**Card titles.** A card shows the page or app title, wrapped to at most four
+lines, elided past that. When the machine has **two or more Chrome profiles**,
+a Chromium-family card leads with the profile's display name ("Personal",
+"Work", …) in a small bold caption above a hairline rule, with the title
+underneath. A Chrome web app names its profile directory in its window class
 (`…-Profile_1` -> "Profile 1"), resolved against the display names in each
 browser's `Local State` (`jq` scan at load); a plain browser window has only
-`google-chrome` as its class, so it shows the profile only when Chrome spells
-it out in the title (`Page - Profile - Google Chrome`), and otherwise keeps
-its page title. With a single profile, titles are left untouched.
+`google-chrome` as its class, so it gets the profile line only when Chrome
+spells it out in the title (`Page - Profile - Google Chrome`, in which case
+the title line shows just the page). A window with no profile renders as a
+normal card: no label, no rule. With a single profile, titles are left
+untouched.
 
 ## Architecture
 

@@ -174,18 +174,27 @@ assert.strictEqual(S.chromeProfileFromTitle("Google Chrome", profiles), "")
 assert.strictEqual(S.chromeProfileFromTitle("Inbox - Work", profiles), "")
 assert.strictEqual(S.chromeProfileFromTitle("Inbox - Unknown - Google Chrome", profiles), "")
 
-// Fewer than two profiles: titles untouched, Chrome or not.
+// Fewer than two profiles: no label, titles untouched, Chrome or not.
+assert.strictEqual(S.profileLabel("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 1), "")
+assert.strictEqual(S.profileLabel("google-chrome", "Inbox - Work - Google Chrome", profiles, 0), "")
 assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 1), "Home")
 assert.strictEqual(S.cardTitle("google-chrome", "Inbox - Work - Google Chrome", profiles, 0), "Inbox - Work - Google Chrome")
-// Two or more: a web app card shows its profile's name.
-assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "Personal")
-assert.strictEqual(S.cardTitle("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "Work")
-// A browser window only when the title names the profile; otherwise its title.
-assert.strictEqual(S.cardTitle("google-chrome", "Inbox - Work - Google Chrome", profiles, 3), "Work")
+// Two or more: a web app card labels its profile and keeps its title.
+assert.strictEqual(S.profileLabel("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "Personal")
+assert.strictEqual(S.profileLabel("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "Work")
+assert.strictEqual(S.cardTitle("chrome-app.zoom.us__wc_home-Default", "Home", profiles, 3), "Home")
+assert.strictEqual(S.cardTitle("chrome-messages.google.com__web_conversations-Profile_1", "Google Messages for web: Conversations", profiles, 3), "Google Messages for web: Conversations")
+// A browser window labels the profile only when the title names it, and the
+// title then keeps just the page.
+assert.strictEqual(S.profileLabel("google-chrome", "Inbox - Work - Google Chrome", profiles, 3), "Work")
+assert.strictEqual(S.cardTitle("google-chrome", "Inbox - Work - Google Chrome", profiles, 3), "Inbox")
+assert.strictEqual(S.profileLabel("google-chrome", "Home — Ramp - Google Chrome", profiles, 3), "")
 assert.strictEqual(S.cardTitle("google-chrome", "Home — Ramp - Google Chrome", profiles, 3), "Home — Ramp - Google Chrome")
-// A web app under a directory the profile list does not know keeps its title.
+// A web app under a directory the profile list does not know has no label.
+assert.strictEqual(S.profileLabel("chrome-x__y-Profile_9", "Page", profiles, 3), "")
 assert.strictEqual(S.cardTitle("chrome-x__y-Profile_9", "Page", profiles, 3), "Page")
 // Non-Chrome windows are never touched.
+assert.strictEqual(S.profileLabel("io.github.mtharpe.Hylki", "Mail", profiles, 3), "")
 assert.strictEqual(S.cardTitle("io.github.mtharpe.Hylki", "Mail", profiles, 3), "Mail")
 assert.strictEqual(S.cardTitle("firefox", "Inbox - Work - Firefox", profiles, 3), "Inbox - Work - Firefox")
 

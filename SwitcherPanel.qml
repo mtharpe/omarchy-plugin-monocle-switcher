@@ -540,6 +540,11 @@ Item {
     return Switcher.cardTitle(appId, title, root.chromeProfiles, root.chromeProfileCount)
   }
 
+  // The profile line above the title, or "" for a window with no profile.
+  function profileLabelFor(appId, title) {
+    return Switcher.profileLabel(appId, title, root.chromeProfiles, root.chromeProfileCount)
+  }
+
   Process {
     id: profileScan
     // "directory<TAB>display name" for every profile of every installed
@@ -797,6 +802,7 @@ Item {
             readonly property bool selected: root.selectedIndex === index
             readonly property string iconUrl: root.iconUrlFor(modelData.appId)
             readonly property string displayTitle: root.cardTitleFor(modelData.appId, modelData.title)
+            readonly property string profileLabel: root.profileLabelFor(modelData.appId, modelData.title)
             readonly property bool iconReady: iconUrl !== "" && icon.status === Image.Ready
             readonly property string fallbackLetter: {
               var title = String(modelData.title || "").trim()
@@ -820,12 +826,16 @@ Item {
 
               Item {
                 width: Style.space(48)
-                height: Style.space(48)
+                // Level with the text block: the icon sits against the middle
+                // of the profile line and the title below it.
+                height: textSlot.height
 
                 // The letter stands in until the icon has decoded, and stays
                 // when the app has no resolvable icon at all.
                 Rectangle {
-                  anchors.fill: parent
+                  anchors.centerIn: parent
+                  width: Style.space(48)
+                  height: Style.space(48)
                   visible: !card.iconReady
                   radius: Style.cornerRadius
                   color: card.selected
@@ -845,7 +855,7 @@ Item {
 
                 IconImage {
                   id: icon
-                  anchors.fill: parent
+                  anchors.centerIn: parent
                   visible: card.iconUrl !== ""
                   implicitSize: Style.space(48)
                   asynchronous: true
@@ -853,21 +863,55 @@ Item {
                 }
               }
 
-              Text {
-                textFormat: Text.PlainText
-                text: card.displayTitle
-                color: card.contentColor
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
-                // Up to three lines, so even long window titles are mostly
-                // readable; anything past that is elided on the last line.
+              // The text block: an optional profile line with a rule under it,
+              // then the page or app title.
+              Item {
+                id: textSlot
                 width: Style.space(180)
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
-                // Short titles sit level with the icon instead of at its top.
-                height: Math.max(Style.space(48), implicitHeight)
-                verticalAlignment: Text.AlignVCenter
+                height: Math.max(Style.space(48), textColumn.implicitHeight)
+
+                Column {
+                  id: textColumn
+                  width: parent.width
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: Style.space(4)
+
+                  Text {
+                    textFormat: Text.PlainText
+                    visible: card.profileLabel !== ""
+                    width: parent.width
+                    text: card.profileLabel
+                    color: card.contentColor
+                    opacity: 0.75
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    font.bold: true
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                  }
+
+                  Rectangle {
+                    visible: card.profileLabel !== ""
+                    width: parent.width
+                    height: Style.space(1)
+                    color: card.contentColor
+                    opacity: 0.25
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    text: card.displayTitle
+                    color: card.contentColor
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                    // Up to four lines, so even long window titles are mostly
+                    // readable; anything past that is elided on the last line.
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                  }
+                }
               }
             }
 

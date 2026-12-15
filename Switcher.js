@@ -184,20 +184,33 @@ function chromeProfileFromTitle(title, profiles) {
   return ""
 }
 
-// The text a card shows. With two or more Chrome profiles configured, a
-// Chromium-family window shows its profile's display name instead of its page
-// or app title; a window whose profile cannot be told keeps its title.
-function cardTitle(appId, title, profiles, profileCount) {
-  var card = String(title === undefined || title === null ? "" : title)
-  if (Number(profileCount) < 2) return card
+// The display name of the profile a Chromium-family window belongs to, or ""
+// when there is none to show: a single profile configured, a window from
+// another browser, or a browser window whose title does not name the profile.
+// Two or more profiles configured is what turns the label on at all.
+function profileLabel(appId, title, profiles, profileCount) {
+  if (Number(profileCount) < 2) return ""
   var dir = chromeProfileDir(appId)
   if (dir && profiles && Object.prototype.hasOwnProperty.call(profiles, dir)) {
     var name = String(profiles[dir] || "")
     if (name) return name
   }
-  if (isChromeBrowserApp(appId)) {
-    var fromTitle = chromeProfileFromTitle(card, profiles || {})
-    if (fromTitle) return fromTitle
-  }
-  return card
+  if (isChromeBrowserApp(appId))
+    return chromeProfileFromTitle(title, profiles || {})
+  return ""
+}
+
+// The page or app part of a window's title. A browser window whose title
+// spells out the profile ("Inbox - Work - Google Chrome") keeps only the page
+// ("Inbox"), since the profile has its own line on the card; every other
+// window keeps its title as is.
+function cardTitle(appId, title, profiles, profileCount) {
+  var value = String(title === undefined || title === null ? "" : title)
+  if (Number(profileCount) < 2) return value
+  if (!isChromeBrowserApp(appId)) return value
+  if (!chromeProfileFromTitle(value, profiles || {})) return value
+  var suffix = /\s+-\s+(?:Google Chrome|Chromium|Brave|Microsoft Edge|Vivaldi|Opera)$/i
+  var rest = value.replace(suffix, "")
+  var dash = rest.lastIndexOf(" - ")
+  return dash > 0 ? rest.slice(0, dash) : value
 }
